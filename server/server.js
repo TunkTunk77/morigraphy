@@ -515,8 +515,80 @@ function sendFile(req, res, entry, type, cacheControl) {
   res.end(req.method === "HEAD" ? undefined : body);
 }
 
+/* ---------------- SEO: canonical, Open Graph, schema, robots.txt, sitemap.xml ----------------
+   Địa chỉ gốc lấy theo thứ tự: SITE_URL → https://DOMAIN → Host của yêu cầu (chỉ dùng khi chạy thử) */
+function siteOrigin(req) {
+  const env = String(process.env.SITE_URL || "").trim().replace(/\/+$/, "");
+  if (/^https?:\/\/[a-z0-9.-]+(:\d+)?$/i.test(env)) return env;
+  const dom = String(process.env.DOMAIN || "").trim();
+  if (/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(dom)) return "https://" + dom.toLowerCase();
+  const host = String(req.headers.host || "");
+  const proto = TRUST_PROXY && req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
+  return /^[a-z0-9.-]+(:\d+)?$/i.test(host) ? `${proto}://${host}` : "http://localhost:" + PORT;
+}
+const escAttr = s => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const cut = (s, n) => { s = String(s).replace(/\s+/g, " ").trim(); return s.length <= n ? s : s.slice(0, n - 1).replace(/[\s,.;:–-]+\S*$/, "") + "…"; };
+function seoFor(site, origin) {
+  const st = site.studio || {}, name = st.name || "Mori Graphy", area = st.area || "";
+  const services = (site.services || []).filter(s => s && s.name && s.price > 0);
+  const title = cut(`${name} — Chụp ảnh${area ? " " + area : ""} · Đặt lịch online`, 70);
+  const desc = cut(`${name}: team nhiếp ảnh chụp tại địa điểm bạn chọn${area ? " ở " + area : ""}. `
+    + (services.length ? services.slice(0, 5).map(s => s.name).join(", ") + ". " : "")
+    + `Xem giá, chọn thợ chụp và đặt lịch online${st.depositPercent ? `, cọc ${st.depositPercent}%` : ""}.`, 160);
+  const image = origin + (site.hero && site.hero.photo ? site.hero.photo : "/assets/brand/logo-full.png");
+  const url = origin + "/";
+  const sh = site.shifts || {}, open = sh.morning && sh.morning.start, close = sh.afternoon && sh.afternoon.end;
+  const prices = services.map(s => s.price);
+  const business = {
+    "@type": "ProfessionalService", "@id": url + "#team", name, url, image, logo: origin + "/assets/brand/logo.png",
+    description: desc, ...(st.tagline && { slogan: st.tagline }), ...(st.phone && { telephone: st.phone }), ...(st.email && { email: st.email }),
+    ...(area && { areaServed: area }),
+    ...(prices.length && { priceRange: `${Math.min(...prices).toLocaleString("vi-VN")}₫ – ${Math.max(...prices).toLocaleString("vi-VN")}₫` }),
+    ...(open && close && { openingHoursSpecification: [{ "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], opens: open, closes: close }] }),
+    sameAs: [st.facebook, st.instagram].filter(u => /^https:\/\//.test(u || "")),
+    ...(services.length && { hasOfferCatalog: { "@type": "OfferCatalog", name: "Gói chụp", itemListElement: services.map(s => ({
+      "@type": "Offer", price: s.price, priceCurrency: "VND", url: url + "#booking",
+      itemOffered: { "@type": "Service", name: s.name, ...(s.desc && { description: s.desc }), serviceType: "Chụp ảnh" } })) } }),
+  };
+  const ld = { "@context": "https://schema.org", "@graph": [{ "@type": "WebSite", "@id": url + "#website", name, url, inLanguage: "vi", publisher: { "@id": url + "#team" } }, business] };
+  const head = [
+    `<link rel="canonical" href="${escAttr(url)}" />`,
+    `<meta property="og:type" content="website" />`, `<meta property="og:locale" content="vi_VN" />`,
+    `<meta property="og:site_name" content="${escAttr(name)}" />`, `<meta property="og:title" content="${escAttr(title)}" />`,
+    `<meta property="og:description" content="${escAttr(desc)}" />`, `<meta property="og:url" content="${escAttr(url)}" />`,
+    `<meta property="og:image" content="${escAttr(image)}" />`, `<meta name="twitter:card" content="summary_large_image" />`,
+    `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>`,
+  ].join("\n  ");
+  return { title, desc, head };
+}
+let seoPage = null; // { key, entry } — trang chủ đã gắn SEO, dựng lại khi HTML hoặc dữ liệu team đổi
+async function indexWithSeo(req, base) {
+  const site = await readJSON(FILES.site, null); if (!site) return base;
+  const { title, desc, head } = seoFor(site, siteOrigin(req));
+  const key = base.etag + crypto.createHash("sha1").update(title + desc + head).digest("base64url");
+  if (seoPage && seoPage.key === key) return seoPage.entry;
+  const html = base.raw.toString("utf8")
+    .replace(/<title>[^<]*<\/title>/, `<title>${escAttr(title)}</title>`)
+    .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escAttr(desc)}" />`)
+    .replace(/<!--SEO:[^>]*-->/, head);
+  const raw = Buffer.from(html, "utf8");
+  const entry = { raw, etag: '"' + crypto.createHash("sha1").update(raw).digest("base64url").slice(0, 16) + '"', ...compressAll(raw) };
+  seoPage = { key, entry };
+  return entry;
+}
+const NOINDEX = { "X-Robots-Tag": "noindex, nofollow" };
+async function serveSeoFile(req, res, rel) {
+  const origin = siteOrigin(req);
+  if (rel === "robots.txt") return send(res, 200, req.method === "HEAD" ? "" : ["User-agent: *", "Allow: /", "Disallow: /admin", "Disallow: /admin.html", "Disallow: /api/", "", `Sitemap: ${origin}/sitemap.xml`, ""].join("\n"),
+    { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" });
+  let lastmod = ""; try { lastmod = (await fsp.stat(FILES.site)).mtime.toISOString().slice(0, 10); } catch { /* chưa có dữ liệu */ }
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${escAttr(origin)}/</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ""}<changefreq>weekly</changefreq><priority>1.0</priority></url>\n</urlset>\n`;
+  return send(res, 200, req.method === "HEAD" ? "" : xml, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=3600" });
+}
+
 async function serveStatic(req, res, pathname, versioned = false) {
   let rel = decodeURIComponent(pathname).replace(/^\/+/, "");
+  if (rel === "robots.txt" || rel === "sitemap.xml") return serveSeoFile(req, res, rel);
   if (rel === "" ) rel = "index.html";
   if (rel === "admin") rel = "admin.html";
   if (rel === "sw.js") rel = "js/sw.js"; // service worker của app quản trị cần nằm ở gốc trang
@@ -524,7 +596,7 @@ async function serveStatic(req, res, pathname, versioned = false) {
   if (rel === "admin/hoa-don") {
     if (!getSession(req)) return send(res, 404, "Not found");
     const entry = await loadFile(path.join(ROOT, "hoa-don", "index.html"));
-    return send(res, 200, req.method === "HEAD" ? "" : entry.raw, { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "SAMEORIGIN" });
+    return send(res, 200, req.method === "HEAD" ? "" : entry.raw, { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "SAMEORIGIN", ...NOINDEX });
   }
   const top = rel.split("/")[0];
   // Ảnh tải lên: /uploads/<tên-ngẫu-nhiên>.<đuôi> → data/uploads/
@@ -538,7 +610,9 @@ async function serveStatic(req, res, pathname, versioned = false) {
   const file = path.resolve(ROOT, rel);
   if (!file.startsWith(ROOT + path.sep)) return send(res, 403, "Forbidden");
   try {
-    const entry = await loadFile(file);
+    let entry = await loadFile(file);
+    if (rel === "index.html") entry = await indexWithSeo(req, entry);
+    if (rel === "admin.html") res.setHeader("X-Robots-Tag", NOINDEX["X-Robots-Tag"]);
     // Link có ?v= (do HTML gắn) → cache 1 năm; HTML và link không có mã → hỏi lại mỗi lần (rẻ nhờ ETag/304)
     const cc = versioned && !rel.endsWith(".html") ? "public, max-age=31536000, immutable" : rel.startsWith("assets/") ? "public, max-age=86400" : "no-cache";
     sendFile(req, res, entry, MIME[path.extname(file).toLowerCase()] || "application/octet-stream", cc);

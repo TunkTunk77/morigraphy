@@ -12,6 +12,7 @@ services:
     environment:
       TZ: Asia/Ho_Chi_Minh
       TRUST_PROXY: "1"        # lấy IP thật của khách từ Caddy (giới hạn đăng nhập sai theo từng người)
+      SITE_URL: https://${DOMAIN:?Chưa đặt DOMAIN trong file .env}   # địa chỉ chuẩn cho Google (canonical, sitemap, ảnh chia sẻ)
     volumes:
       - ./data:/app/data      # dữ liệu thật: admin, đơn đặt lịch, ảnh. Sao lưu thường xuyên.
     expose:
