@@ -449,8 +449,91 @@
             <small>${(b.lines || []).slice(1).map(l => esc(l[0])).join(" · ")}</small></div>
           <div><label class="visually-hidden" for="st-${esc(b.code)}">Trạng thái</label>
             <select id="st-${esc(b.code)}" data-status="${esc(b.code)}">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}" ${k === b.status ? "selected" : ""}>${l}</option>`).join("")}</select>
-            <textarea data-note="${esc(b.code)}" placeholder="Ghi chú nội bộ…" aria-label="Ghi chú nội bộ">${esc(b.adminNote)}</textarea></div>
+            <textarea data-note="${esc(b.code)}" placeholder="Ghi chú nội bộ…" aria-label="Ghi chú nội bộ">${esc(b.adminNote)}</textarea>
+            <button type="button" class="btn btn-ghost btn-sm bk-invoice" data-invoice="${esc(b.code)}">Tải hoá đơn</button></div>
         </article>`).join("") || `<div class="empty">${bookings.length ? "Không có đơn phù hợp bộ lọc." : "Chưa có đơn đặt lịch nào."}</div>`}</div>`;
+  }
+
+  /* ---------------- Hoá đơn của khách (vẽ lại đúng mẫu khách nhận sau khi đặt lịch, tải PNG) ---------------- */
+  const DOW_VN = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+  function bookingPaid(b) {
+    const got = (b.payments || []).reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    return got || (b.status === "deposited" || b.status === "done" ? b.deposit : 0);
+  }
+  async function drawBookingInvoice(b) {
+    try { await Promise.race([Promise.all(['800 40px "Baloo 2"', '700 20px "Nunito"', '600 20px "Nunito"'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 1500))]); } catch (e) { /* font hệ thống */ }
+    const S = (saved && saved.studio) || {}, paid = bookingPaid(b);
+    const W = 1080, P = 84, INK = "#15223B", RED = "#B8302A", MUTED = "#6B6A63", PAPER = "#FBF6EA", LINE = "#D9CFB8";
+    const SERIF = '"Baloo 2", "Nunito", sans-serif', SANS = '"Nunito", system-ui, sans-serif';
+    const cv = document.createElement("canvas"), x = cv.getContext("2d");
+    const wrap = (text, font, max) => { x.font = font; const out = []; let line = "";
+      for (const w of String(text ?? "").split(/\s+/)) { const t = line ? line + " " + w : w; if (x.measureText(t).width > max && line) { out.push(line); line = w; } else line = t; }
+      if (line) out.push(line); return out.length ? out : [""]; };
+    const [yy, mm, dd] = String(b.date || "").split("-").map(Number), dObj = new Date(yy, (mm || 1) - 1, dd || 1);
+    const dateTxt = b.date ? `${DOW_VN[dObj.getDay()]}, ${pad2(dd)}/${pad2(mm)}/${yy}` : "";
+    const c = b.customer || {}, ig = String(c.instagram || "").replace(/^@/, "");
+    const info = [
+      ["Khách hàng", c.name], ["Điện thoại", c.phone], ig ? ["Instagram", "@" + ig] : null,
+      ["Gói chụp", b.serviceName || ""], ["Thám tử", b.photographerName || "Team sắp xếp"], b.staffName ? ["Staff take care", b.staffName] : null,
+      ["Ngày chụp", `${dateTxt} · ${SHIFT_NAMES[b.time] || b.time || ""}${b.evening ? ` + tối đến ${b.eveningEnd || "20:00"}` : ""}`],
+      ["Địa điểm", [b.zoneName, b.address].filter(Boolean).join(" · ")],
+    ].filter(Boolean);
+    const rows = b.lines || [], pct = S.depositPercent || (b.total ? Math.round(b.deposit / b.total * 100) : 0);
+    const LBL = 250, VAL = W - 2 * P - LBL, VFONT = `700 30px ${SANS}`, IFONT = `600 28px ${SANS}`;
+    const plan = []; let y = 0;
+    const add = (h, fn) => { plan.push([y, fn]); y += h; };
+    add(270, y0 => {
+      x.fillStyle = RED; x.font = `700 24px ${SANS}`; x.fillText("HỒ SƠ ĐẶT LỊCH CHỤP · HOÁ ĐƠN", P, y0 + 70);
+      x.fillStyle = INK; x.font = `800 72px ${SERIF}`; x.fillText(S.name || "Mori Graphy", P, y0 + 148);
+      x.fillStyle = MUTED; x.font = `600 26px ${SANS}`; const d = new Date(b.createdAt || Date.now());
+      x.fillText(`Mã hồ sơ ${b.code} · lập ngày ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`, P, y0 + 222);
+    });
+    const dash = () => add(44, y0 => { x.strokeStyle = LINE; x.lineWidth = 3; x.setLineDash([14, 10]); x.beginPath(); x.moveTo(P, y0 + 22); x.lineTo(W - P, y0 + 22); x.stroke(); x.setLineDash([]); });
+    dash();
+    for (const [k, v] of info) { const lines = wrap(v, VFONT, VAL);
+      add(18 + lines.length * 42, y0 => { x.fillStyle = MUTED; x.font = `600 26px ${SANS}`; x.fillText(k, P, y0 + 40);
+        x.fillStyle = INK; x.font = VFONT; lines.forEach((l, i) => x.fillText(l, P + LBL, y0 + 40 + i * 42)); }); }
+    add(20, () => {}); dash();
+    add(60, y0 => { x.fillStyle = RED; x.font = `700 24px ${SANS}`; x.fillText("CHI TIẾT", P, y0 + 40); });
+    for (const [k, v] of rows) { const lines = wrap(k, IFONT, W - 2 * P - 230);
+      add(12 + lines.length * 40, y0 => { x.fillStyle = INK; x.font = IFONT; lines.forEach((l, i) => x.fillText(l, P, y0 + 38 + i * 40));
+        x.textAlign = "right"; x.font = `700 28px ${SANS}`; x.fillText(money(v), W - P, y0 + 38); x.textAlign = "left"; }); }
+    add(20, () => {}); dash();
+    const sumRow = (k, v, color, big) => add(big ? 70 : 54, y0 => { x.fillStyle = color; x.font = `${big ? 800 : 700} ${big ? 44 : 30}px ${big ? SERIF : SANS}`;
+      x.fillText(k, P, y0 + (big ? 52 : 40)); x.textAlign = "right"; x.fillText(v, W - P, y0 + (big ? 52 : 40)); x.textAlign = "left"; });
+    sumRow("Tổng tạm tính", money(b.total) + (b.needsQuote ? "*" : ""), INK, true);
+    sumRow(`Đặt cọc ${pct}%`, money(b.deposit), RED);
+    sumRow("Còn lại thanh toán ngày chụp", money(Math.max(0, (b.total || 0) - (paid || b.deposit || 0))), MUTED);
+    if (b.needsQuote) add(44, y0 => { x.fillStyle = MUTED; x.font = `italic 600 22px ${SANS}`; x.fillText("* Phí đi lại báo giá riêng.", P, y0 + 30); });
+    add(30, () => {}); dash();
+    const foot = [S.phone ? `Liên hệ team: ${S.phone} (Zalo)` : "", "Cảm ơn bạn đã gửi hồ sơ cho văn phòng thám tử ảnh!"].filter(Boolean);
+    add(30 + foot.length * 40, y0 => { x.fillStyle = MUTED; x.font = `600 26px ${SANS}`; x.textAlign = "center"; foot.forEach((l, i) => x.fillText(l, W / 2, y0 + 44 + i * 40)); x.textAlign = "left"; });
+    const H = y + 60;
+    cv.width = W; cv.height = H + 40;
+    x.fillStyle = "#E9DFC6"; x.fillRect(0, 0, W, H + 40);
+    x.fillStyle = "#D8C79F"; x.beginPath(); x.roundRect(P - 20, 14, 330, 60, 14); x.fill();
+    x.fillStyle = INK; x.font = `700 22px ${SANS}`; x.fillText("HỒ SƠ #" + b.code, P + 2, 52);
+    x.fillStyle = PAPER; x.beginPath(); x.roundRect(28, 56, W - 56, H - 30, 22); x.fill();
+    x.strokeStyle = LINE; x.lineWidth = 2; x.stroke();
+    x.save(); x.translate(0, 40); for (const [y0, fn] of plan) fn(y0); x.restore();
+    const cancelled = b.status === "cancelled";
+    x.save(); x.translate(W - P - 150, 40 + 112); x.rotate(-0.18); x.globalAlpha = .85;
+    x.strokeStyle = RED; x.lineWidth = 6; x.beginPath(); x.roundRect(-150, -58, 300, 116, 12); x.stroke();
+    x.lineWidth = 2; x.beginPath(); x.roundRect(-138, -46, 276, 92, 8); x.stroke();
+    x.fillStyle = RED; x.textAlign = "center"; x.font = `800 40px ${SERIF}`; x.fillText(cancelled ? "ĐÃ HUỶ" : paid ? "ĐÃ CỌC" : "ĐÃ MỞ HỒ SƠ", 0, 8);
+    x.font = `700 18px ${SANS}`; x.fillText(cancelled ? "HỒ SƠ ĐÓNG" : paid ? `${money(paid)} · giữ lịch` : "CHỜ ĐẶT CỌC", 0, 34); x.restore();
+    return cv;
+  }
+  async function downloadBookingInvoice(b, btn) {
+    const old = btn.textContent; btn.disabled = true; btn.textContent = "Đang lập…";
+    try { const cv = await drawBookingInvoice(b);
+      const blob = await new Promise(r => cv.toBlob(r, "image/png")); const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url;
+      a.download = `${((saved && saved.studio && saved.studio.name) || "MoriGraphy").replace(/[\\/:*?"<>|]/g, "")}-hoa-don-${b.code}.png`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+      toast("Đã tải hoá đơn " + b.code);
+    } catch (e) { toast("Không lập được hoá đơn"); }
+    btn.disabled = false; btn.textContent = old;
   }
 
   /* ---------------- Lịch bận thám tử ----------------
@@ -629,6 +712,7 @@
     if (t.dataset.smode) { sched.mode = t.dataset.smode; renderSection(); return; }
     if (t.dataset.smonth) { const [y, m] = sched.month.split("-").map(Number); sched.month = keyOf(new Date(y, m - 1 + Number(t.dataset.smonth), 1)).slice(0, 7); renderSection(); return; }
     if (t.dataset.sday) { toggleBlock(t.dataset.sday); return; }
+    if (t.dataset.invoice) { const b = bookings.find(x => x.code === t.dataset.invoice); if (b) downloadBookingInvoice(b, t); return; }
     if (t.dataset.copyText !== undefined) { try { await navigator.clipboard.writeText(t.dataset.copyText); toast("Đã sao chép"); } catch (err) { toast("Không sao chép được, hãy chọn và copy thủ công"); } return; }
     if (t.dataset.payhook) {
       const act = t.dataset.payhook;

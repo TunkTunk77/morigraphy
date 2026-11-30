@@ -151,6 +151,7 @@ body.admin { background: var(--bg); }
 .bk .money { font-weight: 600; }
 .bk select, .bk textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; }
 .bk textarea { min-height: 54px; resize: vertical; margin-top: 8px; }
+.bk .bk-invoice { width: 100%; justify-content: center; margin-top: 8px; }
 .status { display: inline-block; font: 600 11px var(--font-mono); letter-spacing: .04em; padding: 3px 9px; border-radius: 999px; text-transform: uppercase; }
 .st-new { background: var(--accent-soft); color: var(--accent); }
 .st-confirmed { background: #DDE5F0; color: #2C4A78; }
