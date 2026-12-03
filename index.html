@@ -5,13 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MoriGraphy — Văn phòng nhiếp ảnh · Đặt lịch chụp</title>
   <meta name="description" content="MoriGraphy — văn phòng nhiếp ảnh. Đặt lịch chụp online: chọn gói, thám tử ảnh, địa điểm và dịch vụ đi kèm." />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="theme-color" content="#15223B" />
+  <link rel="icon" href="/favicon.ico" sizes="48x48" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/brand/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/brand/apple-touch-icon.png" />
   <!--SEO: máy chủ thay dòng này bằng canonical, Open Graph và schema (JSON-LD) lấy từ dữ liệu team-->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- Phông chữ tải không chặn hiển thị (trang hiện chữ ngay, phông đổi khi tải xong) -->
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet" /></noscript>
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="preload" href="assets/brand/logo.webp" as="image" type="image/webp" />
   <!-- Lấy dữ liệu web ngay khi mở trang, chạy song song với việc tải script -->
@@ -34,6 +38,7 @@
         <a href="#team">Thám tử ảnh</a>
         <a href="#travel">Chụp ngoài tỉnh</a>
         <a href="#contact">Liên hệ</a>
+        <a href="#reviews">Đánh giá</a>
       </nav>
       <a class="btn btn-primary btn-sm header-cta" href="#booking">Đặt lịch</a>
       <button class="nav-toggle" id="navToggle" aria-label="Mở menu" aria-expanded="false" aria-controls="nav"><span></span><span></span></button>
@@ -156,6 +161,17 @@
           <p class="section-sub" data-k="contact.sub">MoriGraphy là team nhiếp ảnh di động, không có studio cố định. Chúng tôi đến chụp tại địa điểm bạn chọn: nhà riêng, quán cà phê, công viên, văn phòng, trường học…</p>
         </div>
         <ul class="contact-list contact-card reveal" id="contactList"></ul>
+      </div>
+    </section>
+    <!-- ============ ĐÁNH GIÁ CỦA KHÁCH ============ -->
+    <section class="section" id="reviews">
+      <div class="container">
+        <header class="section-head reveal">
+          <p class="eyebrow">Đánh giá</p>
+          <h2>Khách hàng nói gì về Mori</h2>
+          <p class="section-sub">Đánh giá thật từ khách đã chụp: chỉ khách có hồ sơ đã hoàn tất mới gửi được.</p>
+        </header>
+        <div id="reviewsBox"></div>
       </div>
     </section>
   </main>

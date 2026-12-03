@@ -57,14 +57,14 @@
         ${h.btnPrimary ? `<a class="btn btn-primary" href="#booking">${f(h.btnPrimary)}</a>` : ""}
         ${h.btnGhost ? `<a class="btn btn-ghost" href="#services">${f(h.btnGhost)}</a>` : ""}
       </div>
-      ${(h.stats || []).length ? `<dl class="hero-stats hero-anim">${h.stats.map(s => `<div><dt>${s.auto ? esc(window.statValue(s.auto, ctx.live)) : f(s.value)}</dt><dd>${f(s.label)}</dd></div>`).join("")}</dl>` : ""}`;
+      ${(h.stats || []).length ? `<dl class="hero-stats hero-anim">${h.stats.filter(s => !s.auto || window.statValue(s.auto, ctx.live)).map(s => `<div><dt>${s.auto ? esc(window.statValue(s.auto, ctx.live)) : f(s.value)}</dt><dd>${f(s.label)}</dd></div>`).join("")}</dl>` : ""}`;
   };
   /** Giá trị con số tự tính (live = { closed, rating, team } từ server) */
   window.statValue = (auto, live) => {
     live = live || {};
     if (auto === "closed") return (live.closed || 0).toLocaleString("vi-VN");
     if (auto === "team") return String(live.team || 0);
-    if (auto === "rating") return live.rating ? live.rating.toFixed(1) + "/5" : "—";
+    if (auto === "rating") return live.rating ? live.rating.toFixed(1) + "/5" : ""; // chưa có khách đánh giá → ẩn con số
     return "";
   };
 
@@ -72,7 +72,7 @@
   window.renderHeroVisual = function (h) {
     h = Object.assign({}, window.DEFAULT_HERO, h || {});
     const photo = h.photo
-      ? `<div class="ph has-img"><img src="${esc(h.photo)}" alt="" /></div>`
+      ? `<div class="ph has-img"><img src="${esc(h.photo)}" alt="${esc(h.caption || "Ảnh chụp tiêu biểu")}" fetchpriority="high" /></div>`
       : `<div class="ph ph-${tone(h.photoTone)}"></div>`;
     return `<div class="folder" style="--folder: var(--tone-${tone(h.folderTone)})">
         ${h.tab ? `<span class="folder-tab">${esc(h.tab)}</span>` : ""}

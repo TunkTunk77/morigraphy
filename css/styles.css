@@ -601,3 +601,50 @@ main { min-height: 70vh; }
 span.rv-star { cursor: default; width: 32px; height: 32px; }
 .rv-star svg { width: 100%; height: 100%; fill: currentColor; }
 .rv-star.is-on { color: #E0A21B; }
+
+/* ---------- Đánh giá kiểu sàn TMĐT ---------- */
+.rv-mini { display: inline-flex; gap: 2px; vertical-align: middle; }
+.rv-mini span { width: 14px; height: 14px; color: var(--line); display: inline-flex; }
+.rv-mini span.is-on { color: #E0A21B; }
+.rv-mini svg { width: 100%; height: 100%; fill: currentColor; }
+.rv-mini-lg span { width: 22px; height: 22px; }
+.rv-summary { display: flex; gap: 28px; align-items: center; padding: 22px 26px; border: 1px solid #F0D9A8; background: #FFF8E8; border-radius: var(--radius-md); margin-bottom: 8px; flex-wrap: wrap; }
+.rv-score { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 130px; }
+.rv-score p { margin: 0; color: var(--accent); font-size: 17px; }
+.rv-score b { font: 700 34px var(--font-mono); }
+.rv-score small { color: var(--muted); font-size: 13px; }
+.rv-filters { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 240px; }
+.rv-chip { padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 14px; cursor: pointer; transition: border-color var(--dur-quick) var(--ease), color var(--dur-quick) var(--ease); }
+.rv-chip:hover { border-color: var(--accent); }
+.rv-chip.is-active { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent-soft) 35%, var(--surface)); font-weight: 600; }
+.rv-list { display: flex; flex-direction: column; }
+.rv-item { display: grid; grid-template-columns: 44px 1fr; gap: 14px; padding: 22px 4px; border-bottom: 1px solid var(--line); }
+.rv-list-one .rv-item { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px; background: var(--surface); }
+.rv-ava { width: 44px; height: 44px; border-radius: 50%; background: var(--ink); color: var(--surface); display: grid; place-items: center; font: 700 18px var(--font-mono); }
+.rv-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rv-main p { margin: 0; }
+.rv-name { font-weight: 700; font-size: 14px; }
+.rv-meta { color: var(--muted); font-size: 12.5px; }
+.rv-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-tags span { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.rv-text { font-size: 15px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.rv-photos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.rv-ph { position: relative; width: 78px; height: 78px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); padding: 0; background: var(--bg); cursor: pointer; display: grid; place-items: center; }
+span.rv-ph { cursor: default; }
+.rv-ph img { width: 100%; height: 100%; object-fit: cover; }
+.rv-ph-del { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(12, 18, 32, .7); color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }
+.rv-ph-add { cursor: pointer; border-style: dashed; border-color: var(--accent); color: var(--accent); text-align: center; font-size: 11.5px; line-height: 1.25; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.rv-ph-add svg { width: 26px; height: 26px; }
+.rv-ph-wait { font-size: 11.5px; color: var(--muted); }
+.rv-reply { margin-top: 6px; padding: 12px 14px; background: var(--bg); border-radius: var(--radius-sm); font-size: 14px; }
+.rv-reply b { display: block; margin-bottom: 4px; font-size: 13px; }
+.rv-more { align-self: center; margin: 22px auto 0; display: flex; }
+.rv-rate { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rv-q { font-weight: 600; font-size: 14px; display: block; margin-bottom: 6px; }
+.rv-rate .rv-q { margin: 0; }
+.rv-label { color: #C98A0A; font-weight: 700; min-width: 100px; }
+.rv-tagpick { display: flex; flex-wrap: wrap; gap: 8px; }
+.rv-count { display: block; text-align: right; color: var(--muted); font-size: 12px; margin-top: 4px; }
+.rv-anon { margin-top: 10px; }
+.rv-anon small { color: var(--muted); }
+@media (max-width: 640px) { .rv-summary { padding: 18px; gap: 16px; } .rv-score { flex-direction: row; flex-wrap: wrap; min-width: 0; } .rv-ph { width: 68px; height: 68px; } }

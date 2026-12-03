@@ -96,6 +96,7 @@ async function cleanUploads(site) {
   const used = new Set(); for (const p of site.photographers) { if (p.avatar) used.add(path.basename(p.avatar)); for (const it of p.portfolio || []) used.add(path.basename(it.src)); }
   for (const x of site.staff || []) if (x.avatar) used.add(path.basename(x.avatar));
   if (site.hero && site.hero.photo) used.add(path.basename(site.hero.photo)); // ảnh bìa trang chủ
+  for (const b of await readJSON(FILES.bookings, [])) for (const src of [...((b.review || {}).photos || []), ...(b.reviewUploads || [])]) used.add(path.basename(src)); // ảnh khách gửi kèm đánh giá
   let names = []; try { names = await fsp.readdir(UPLOAD_DIR); } catch { return 0; }
   let removed = 0;
   for (const n of names) {
@@ -218,10 +219,29 @@ const DEFAULT_SHIFTS = { morning: { start: "08:00", end: "12:00" }, afternoon: {
 const SHIFT_IDS = ["morning", "afternoon", "full"];
 // Con số tự tính trên trang chủ: hồ sơ đã khép (đơn Hoàn tất), điểm đánh giá trung bình của khách, số thám tử
 const STAT_AUTO = ["closed", "rating", "team"];
+/* Điểm đánh giá chỉ lấy từ khách: trung bình số sao khách gửi qua link đánh giá sau buổi chụp (không nhập tay) */
+const avgStars = rv => rv.length ? Math.round(rv.reduce((s, b) => s + b.review.stars, 0) / rv.length * 10) / 10 : null;
+function ratingsByPhotographer(bookings) {
+  const by = {}; for (const b of bookings) if (b.review && b.review.stars && b.photographerId) (by[b.photographerId] = by[b.photographerId] || []).push(b);
+  return Object.fromEntries(Object.entries(by).map(([id, rv]) => [id, { rating: avgStars(rv), reviews: rv.length }]));
+}
+/* Đánh giá kiểu sàn TMĐT: sao + thẻ khen + bình luận + ảnh, hiện công khai cho khách khác xem */
+const REVIEW_TAGS = ["Ảnh đẹp", "Thợ chụp có tâm", "Tạo dáng nhiệt tình", "Đúng giờ", "Trả ảnh nhanh", "Giá hợp lý", "Sẽ quay lại"];
+const MAX_REVIEW_PHOTOS = 5;
+// "Nguyễn Văn An" → "N***n" (khách chọn ẩn tên)
+const maskName = n => { const s = String(n || "").trim(); return s.length < 2 ? "K***h" : s[0] + "***" + s[s.length - 1]; };
+function publicReviews(bookings, limit = 300) {
+  return bookings.filter(b => b.review && b.review.stars && !b.review.hidden)
+    .sort((a, b) => String(b.review.at).localeCompare(String(a.review.at))).slice(0, limit)
+    .map(b => { const r = b.review, name = r.name || (b.customer && b.customer.name) || "Khách";
+      return { name: r.anonymous ? maskName(name) : name, stars: r.stars, text: r.text || "", tags: r.tags || [], photos: r.photos || [], at: r.at,
+        service: b.serviceName, photographer: String(b.photographerName || "").replace(/ \(team xếp\)$/, ""), photographerId: b.photographerId,
+        ...(r.reply && r.reply.text && { reply: r.reply }) }; });
+}
 function liveStats(site, bookings) {
   const rv = bookings.filter(b => b.review && b.review.stars);
   return { closed: bookings.filter(b => b.status === "done").length, team: (site.photographers || []).length,
-    rating: rv.length ? Math.round(rv.reduce((s, b) => s + b.review.stars, 0) / rv.length * 10) / 10 : null, reviews: rv.length };
+    rating: avgStars(rv), reviews: rv.length };
 }
 // Dịch vụ đi kèm của thám tử (dữ liệu cũ chưa tách thì dùng danh sách chung)
 const phAddons = (site, p) => p.addons || site.addons || [];
@@ -535,14 +555,16 @@ function seoFor(site, origin) {
   const desc = cut(`${name}: team nhiếp ảnh chụp tại địa điểm bạn chọn${area ? " ở " + area : ""}. `
     + (services.length ? services.slice(0, 5).map(s => s.name).join(", ") + ". " : "")
     + `Xem giá, chọn thợ chụp và đặt lịch online${st.depositPercent ? `, cọc ${st.depositPercent}%` : ""}.`, 160);
-  const image = origin + (site.hero && site.hero.photo ? site.hero.photo : "/assets/brand/logo-full.png");
+  const heroPhoto = site.hero && site.hero.photo ? String(site.hero.photo) : "";
+  const image = origin + (heroPhoto || "/assets/brand/og-cover.jpg");
   const url = origin + "/";
   const sh = site.shifts || {}, open = sh.morning && sh.morning.start, close = sh.afternoon && sh.afternoon.end;
   const prices = services.map(s => s.price);
   const business = {
     "@type": "ProfessionalService", "@id": url + "#team", name, url, image, logo: origin + "/assets/brand/logo.png",
     description: desc, ...(st.tagline && { slogan: st.tagline }), ...(st.phone && { telephone: st.phone }), ...(st.email && { email: st.email }),
-    ...(area && { areaServed: area }),
+    ...(area && { areaServed: area, address: { "@type": "PostalAddress", addressRegion: area, addressCountry: "VN" } }),
+    ...((site.photographers || []).length && { employee: site.photographers.filter(p => p && p.name).map(p => ({ "@type": "Person", name: p.name, jobTitle: p.role || "Thợ chụp ảnh", ...(p.specialties && p.specialties.length && { knowsAbout: p.specialties }) })) }),
     ...(prices.length && { priceRange: `${Math.min(...prices).toLocaleString("vi-VN")}₫ – ${Math.max(...prices).toLocaleString("vi-VN")}₫` }),
     ...(open && close && { openingHoursSpecification: [{ "@type": "OpeningHoursSpecification", dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], opens: open, closes: close }] }),
     sameAs: [st.facebook, st.instagram].filter(u => /^https:\/\//.test(u || "")),
@@ -556,18 +578,48 @@ function seoFor(site, origin) {
     `<meta property="og:type" content="website" />`, `<meta property="og:locale" content="vi_VN" />`,
     `<meta property="og:site_name" content="${escAttr(name)}" />`, `<meta property="og:title" content="${escAttr(title)}" />`,
     `<meta property="og:description" content="${escAttr(desc)}" />`, `<meta property="og:url" content="${escAttr(url)}" />`,
-    `<meta property="og:image" content="${escAttr(image)}" />`, `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta property="og:image" content="${escAttr(image)}" />`, `<meta property="og:image:alt" content="${escAttr(name + " — chụp ảnh" + (area ? " " + area : ""))}" />`,
+    ...(heroPhoto ? [`<link rel="preload" href="${escAttr(heroPhoto)}" as="image" fetchpriority="high" />`] : [`<meta property="og:image:width" content="1200" />`, `<meta property="og:image:height" content="630" />`]),
+    `<meta name="twitter:card" content="summary_large_image" />`, `<meta name="twitter:title" content="${escAttr(title)}" />`,
+    `<meta name="twitter:description" content="${escAttr(desc)}" />`, `<meta name="twitter:image" content="${escAttr(image)}" />`,
     `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>`,
   ].join("\n  ");
   return { title, desc, head };
 }
+/* Dựng sẵn nội dung chính (gói chụp, thám tử, liên hệ) vào HTML: Google, Zalo, Facebook đọc được ngay cả khi không chạy JS.
+   Cùng khung với js/app.js — script chạy xong sẽ vẽ lại đầy đủ (nút bấm, lọc danh mục, hiệu ứng). */
+function prerender(site, reviews = []) {
+  const e = escAttr, money = n => Number(n || 0).toLocaleString("vi-VN") + "đ", pad = n => String(n).padStart(2, "0");
+  const st = site.studio || {};
+  const services = (site.services || []).filter(s => s && s.name);
+  const svc = services.map((s, i) => `<article class="card" data-card>
+        <div class="card-media folder-media" style="--f: var(--tone-${e(s.tone || "stone")})" aria-hidden="true"><span class="fm-back"></span><span class="fm-paper fm-p2"></span><span class="fm-paper fm-p1"><b>#${pad(i + 1)}</b></span><span class="fm-front"><span class="card-tag">HỒ SƠ #${pad(i + 1)} · ${e(String(s.category || "").toUpperCase())}</span></span></div>
+        <div class="card-body"><h3>${e(s.name)}</h3>${s.desc ? `<p class="card-desc">${e(s.desc)}</p>` : ""}<ul class="card-list">${(s.includes || []).map(x => `<li>${e(x)}</li>`).join("")}</ul>
+          <div class="card-foot"><span class="price">${s.contact && !(s.price > 0) ? "Liên hệ" : s.priceFull > 0 ? `${money(s.price)}<small>nửa ngày</small><br />${money(s.priceFull)}<small>cả ngày</small>` : money(s.price)}</span></div></div></article>`).join("");
+  const team = (site.photographers || []).map((p, i) => `<div class="team-card"><span class="badge-id">MG-0${i + 1}</span>
+        <span class="avatar ph-${e(p.tone || "warm")}">${p.avatar ? `<img src="${e(p.avatar)}" alt="Thợ chụp ảnh ${e(p.name)}" loading="lazy" />` : ""}</span>
+        <h3>${e(p.name)}</h3><span class="team-meta">${e(p.role || "Thợ chụp ảnh")}${p.years ? ` · ${e(p.years)} năm` : ""}</span>
+        <span class="tags">${(p.specialties || []).map(t => `<span class="tag">${e(t)}</span>`).join("")}</span></div>`).join("");
+  const tel = String(st.phone || "").replace(/\s/g, "");
+  const contact = [["Khu vực", st.area && e(st.area)], ["Điện thoại", tel && `<a href="tel:${e(tel)}">${e(st.phone)}</a>`],
+    ["Email", st.email && `<a href="mailto:${e(st.email)}">${e(st.email)}</a>`], ["Nhận lịch", st.openHours && e(st.openHours)]]
+    .filter(([, v]) => v).map(([k, v]) => `<li><span class="contact-txt"><span class="contact-key">${k}</span><span class="contact-val">${v}</span></span></li>`).join("");
+  const rv = reviews.slice(0, 10).map(r => `<article class="rv-item"><span class="rv-ava" aria-hidden="true">${e((r.name || "K")[0].toUpperCase())}</span><div class="rv-main">
+        <p class="rv-name">${e(r.name)}</p><p class="rv-meta">${"★".repeat(r.stars)} · ${e(r.service || "")}${r.photographer ? ` · Thám tử ${e(r.photographer)}` : ""}</p>${r.text ? `<p class="rv-text">${e(r.text)}</p>` : ""}</div></article>`).join("");
+  return { svc, team, contact, rv: rv && `<div class="rv-list">${rv}</div>` };
+}
+const fillBox = (html, id, inner) => inner ? html.replace(new RegExp(`(<(div|ul) [^>]*id="${id}"[^>]*>)(</\\2>)`), `$1${inner}$3`) : html;
+
 let seoPage = null; // { key, entry } — trang chủ đã gắn SEO, dựng lại khi HTML hoặc dữ liệu team đổi
 async function indexWithSeo(req, base) {
   const site = await readJSON(FILES.site, null); if (!site) return base;
   const { title, desc, head } = seoFor(site, siteOrigin(req));
-  const key = base.etag + crypto.createHash("sha1").update(title + desc + head).digest("base64url");
+  const pre = prerender(site, publicReviews(await readJSON(FILES.bookings, []), 10));
+  const key = base.etag + crypto.createHash("sha1").update(title + desc + head + pre.svc + pre.team + pre.contact + pre.rv).digest("base64url");
   if (seoPage && seoPage.key === key) return seoPage.entry;
-  const html = base.raw.toString("utf8")
+  let html = base.raw.toString("utf8");
+  html = fillBox(fillBox(fillBox(fillBox(html, "servicesGrid", pre.svc), "teamGrid", pre.team), "contactList", pre.contact), "reviewsBox", pre.rv);
+  html = html
     .replace(/<title>[^<]*<\/title>/, `<title>${escAttr(title)}</title>`)
     .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${escAttr(desc)}" />`)
     .replace(/<!--SEO:[^>]*-->/, head);
@@ -624,19 +676,49 @@ async function api(req, res, url) {
   const p = url.pathname, method = req.method;
   if (method !== "GET" && !sameOrigin(req)) return send(res, 403, { error: "Sai nguồn gửi" });
 
-  if (p === "/api/data" && method === "GET") { const site = await readJSON(FILES.site); return send(res, 200, { ...publicSite(site), live: liveStats(site, await readJSON(FILES.bookings, [])) }); }
+  if (p === "/api/data" && method === "GET") {
+    const site = await readJSON(FILES.site), bookings = await readJSON(FILES.bookings, []), pub = publicSite(site), by = ratingsByPhotographer(bookings);
+    pub.photographers = pub.photographers.map(x => ({ ...x, ...(by[x.id] || { rating: null, reviews: 0 }) }));
+    return send(res, 200, { ...pub, live: liveStats(site, bookings), reviews: publicReviews(bookings), reviewTags: REVIEW_TAGS });
+  }
   // Khách đánh giá buổi chụp (link riêng team gửi sau khi hồ sơ "Hoàn tất")
+  // Khách gửi ảnh kèm đánh giá (thân yêu cầu là ảnh; mã hồ sơ + mã bí mật trên địa chỉ)
+  if (p === "/api/bookings/review/photo" && method === "POST") {
+    const code = String(url.searchParams.get("code") || ""), t = String(url.searchParams.get("t") || "");
+    const ext = IMG_TYPES[(req.headers["content-type"] || "").split(";")[0].trim()];
+    if (!ext) throw new Invalid("Chỉ nhận ảnh JPG, PNG hoặc WebP");
+    const buf = await readRaw(req, 3 * 1024 * 1024);
+    if (sniffImage(buf) !== ext) throw new Invalid("File không phải ảnh hợp lệ");
+    return withBookingLock(async () => {
+      const all = await readJSON(FILES.bookings, []), bk = all.find(x => x.code === code);
+      if (!bk || !bk.viewToken || !safeEqual(t, bk.viewToken)) return send(res, 404, { error: "Không tìm thấy hồ sơ" });
+      if (bk.status !== "done" || bk.review) throw new Invalid("Hồ sơ này không nhận ảnh đánh giá nữa");
+      if ((bk.reviewUploads || []).length >= MAX_REVIEW_PHOTOS * 3) throw new Invalid("Bạn đã tải quá nhiều ảnh, hãy tải lại trang");
+      await fsp.mkdir(UPLOAD_DIR, { recursive: true });
+      const name = crypto.randomBytes(12).toString("hex") + "." + ext;
+      await fsp.writeFile(path.join(UPLOAD_DIR, name), buf);
+      bk.reviewUploads = [...(bk.reviewUploads || []), "/uploads/" + name];
+      await writeJSON(FILES.bookings, all);
+      return send(res, 201, { src: "/uploads/" + name });
+    });
+  }
   if (p === "/api/bookings/review" && (method === "GET" || method === "POST")) {
-    const b = method === "POST" ? await readBody(req, 5000) : null;
+    const b = method === "POST" ? await readBody(req, 8000) : null;
     const code = String((b ? b.code : url.searchParams.get("code")) || ""), t = String((b ? b.t : url.searchParams.get("t")) || "");
     return withBookingLock(async () => {
       const all = await readJSON(FILES.bookings, []), bk = all.find(x => x.code === code);
       if (!bk || !bk.viewToken || !safeEqual(t, bk.viewToken)) return send(res, 404, { error: "Không tìm thấy hồ sơ" });
-      const info = () => ({ code: bk.code, serviceName: bk.serviceName, photographerName: bk.photographerName, date: bk.date, customerName: bk.customer.name, done: bk.status === "done", review: bk.review || null });
+      const info = () => ({ code: bk.code, serviceName: bk.serviceName, photographerName: bk.photographerName, date: bk.date, customerName: bk.customer.name, done: bk.status === "done", review: bk.review || null, tags: REVIEW_TAGS });
       if (method === "GET") return send(res, 200, info());
       if (bk.status !== "done") throw new Invalid("Hồ sơ chưa khép — bạn đánh giá sau buổi chụp nhé");
       if (bk.review) throw new Invalid("Hồ sơ này đã được đánh giá rồi");
-      bk.review = { stars: int(b.stars, "Số sao", 1, 5), text: clean(String(b.text || ""), 500), at: new Date().toISOString() };
+      const mine = new Set(bk.reviewUploads || []);
+      const photos = arr(b.photos || [], "Ảnh", MAX_REVIEW_PHOTOS).map(uploadSrc);
+      if (photos.some(x => !mine.has(x))) throw new Invalid("Ảnh không hợp lệ, hãy tải lại");
+      const tags = [...new Set(arr(b.tags || [], "Thẻ", REVIEW_TAGS.length).filter(x => REVIEW_TAGS.includes(x)))];
+      const name = clean(String(b.name || bk.customer.name || ""), 40) || bk.customer.name;
+      bk.review = { stars: int(b.stars, "Số sao", 1, 5), text: clean(String(b.text || ""), 1000), tags, photos, name, anonymous: !!b.anonymous, at: new Date().toISOString() };
+      delete bk.reviewUploads;
       await writeJSON(FILES.bookings, all);
       return send(res, 200, info());
     });
@@ -795,6 +877,11 @@ async function adminApi(req, res, p, method) {
       const bk = all.find(x => x.code === bm[1]); if (!bk) return send(res, 404, { error: "Không tìm thấy đơn" });
       if (b.status !== undefined) { if (!BOOKING_STATUSES.includes(b.status)) throw new Invalid("Trạng thái không hợp lệ"); bk.status = b.status; if (b.status === "deposited" && !bk.depositedAt) bk.depositedAt = new Date().toISOString(); }
       if (b.adminNote !== undefined) bk.adminNote = clean(String(b.adminNote), 1000);
+      if (b.reviewHidden !== undefined || b.reviewReply !== undefined) {
+        if (!bk.review) throw new Invalid("Đơn này chưa có đánh giá");
+        if (b.reviewHidden !== undefined) bk.review.hidden = !!b.reviewHidden;
+        if (b.reviewReply !== undefined) { const txt = clean(String(b.reviewReply), 600); if (txt) bk.review.reply = { text: txt, at: new Date().toISOString() }; else delete bk.review.reply; }
+      }
       bk.updatedAt = new Date().toISOString(); await writeJSON(FILES.bookings, all);
       return send(res, 200, bk);
     });

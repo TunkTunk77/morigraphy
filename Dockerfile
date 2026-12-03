@@ -19,7 +19,7 @@ COPY --chown=node:node js ./js
 COPY --chown=node:node css ./css
 COPY --chown=node:node assets ./assets
 COPY --chown=node:node hoa-don ./hoa-don
-COPY --chown=node:node index.html admin.html ./
+COPY --chown=node:node index.html admin.html favicon.ico ./
 
 # Thư mục dữ liệu: gắn volume vào đây để giữ admin, đơn đặt lịch, ảnh tải lên
 RUN mkdir -p /app/data/uploads && chown -R node:node /app/data

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F3ECDD;--surface:#FFFCF5;--alt:#E6D9BF;--ink:#15223B;--muted:#5E6577;--line:#D5C7AA;--accent:#B8302A;
+--warm:#C9A87C;--rose:#D9A9A0;--sage:#A9B59B;--sky:#8FA3BF;--dusk:#6E7C99;--stone:#BFB3A0}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1080px;height:1350px;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-family:Nunito,system-ui,sans-serif;position:relative;
+background-image:radial-gradient(rgba(21,34,59,.05) 1px,transparent 1px);background-size:22px 22px}
+.sheet{position:absolute;inset:40px;border:2px dashed var(--line);border-radius:28px;padding:36px 48px 30px}
+.top{display:flex;justify-content:space-between;align-items:flex-start}
+.kicker{font:800 18px Nunito;letter-spacing:.32em;color:var(--accent);text-transform:uppercase}
+h1{font:800 70px/0.95 "Baloo 2";margin-top:10px;letter-spacing:-.01em}
+h1 em{font-style:normal;color:var(--accent)}
+.sub{font:600 22px Nunito;color:var(--muted);margin-top:10px}
+.stamp{transform:rotate(-10deg);border:5px solid var(--accent);color:var(--accent);border-radius:14px;padding:10px 20px;
+font:800 30px/1 "Baloo 2";letter-spacing:.08em;text-align:center;margin-top:18px;opacity:.88}
+.stamp small{display:block;font:800 13px Nunito;letter-spacing:.25em;margin-top:6px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:56px 26px;margin-top:44px}
+.file{position:relative;background:var(--surface);border-radius:8px 22px 22px 22px;padding:26px 28px 24px;
+box-shadow:0 1px 0 rgba(21,34,59,.04),0 14px 30px -18px rgba(21,34,59,.4);border-top:10px solid var(--t);min-height:0}
+.file::before{content:attr(data-no);position:absolute;top:-44px;left:0;background:var(--t);color:var(--ink);
+font:800 15px Nunito;letter-spacing:.18em;padding:9px 18px 6px;border-radius:12px 12px 0 0}
+.cat{font:800 14px Nunito;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.name{font:800 31px/1.05 "Baloo 2";margin-top:4px}
+.price{font:800 38px/1 "Baloo 2";color:var(--accent);margin-top:8px}
+.price small{font:700 18px Nunito;color:var(--muted)}
+ul{list-style:none;margin-top:12px;border-top:2px dotted var(--line);padding-top:10px}
+li{font:600 20px/1.55 Nunito;padding-left:28px;position:relative}
+li::before{content:"✓";position:absolute;left:2px;top:0;color:var(--accent);font-weight:900}
+.contact-file .price{font-size:34px}
+.contact-file p{font:600 18px/1.45 Nunito;color:var(--muted);margin-top:14px;border-top:2px dotted var(--line);padding-top:12px}
+.notes{margin-top:28px;display:flex;gap:12px;justify-content:space-between}
+.note{background:var(--alt);border-radius:999px;padding:9px 16px;font:700 16px Nunito;white-space:nowrap}
+.note b{color:var(--accent)}
+.foot{position:absolute;left:48px;right:48px;bottom:26px;display:flex;justify-content:space-between;align-items:center;
+border-top:2px solid var(--ink);padding-top:14px;font:800 20px Nunito}
+.foot .brand{font:800 28px "Baloo 2"}
+.foot span{color:var(--muted);font-weight:700}
+.clip{position:absolute;top:-24px;right:60px;width:34px;height:84px;border:6px solid #8C95A8;border-radius:18px;border-bottom-color:transparent}
+.prices{display:flex;gap:22px;margin-top:10px}
+.prices b{display:block;font:800 36px/1 "Baloo 2";color:var(--accent)}
+.prices small{font:700 16px Nunito;color:var(--muted)}
+.per{font:700 16px Nunito;color:var(--ink);background:var(--alt);border-radius:10px;padding:6px 12px;margin-top:10px;display:inline-block}
+.stack{display:flex;flex-direction:column;gap:54px}
+.stack .file{flex:1}
+.contact-file .price{font-size:30px!important}
+.contact-file p{margin-top:10px!important;padding-top:8px!important}
+.ic{width:1.1em;height:1.1em;vertical-align:-.18em;margin-right:8px;color:var(--accent)}
+.sub .ic{margin:0 6px 0 0}.sub .dot{margin:0 10px;color:var(--line)}
+.logo{display:block;height:168px;margin:-6px 0 0 -14px}
+.top{align-items:center}.right{text-align:right;display:flex;flex-direction:column;align-items:flex-end}
+.right .sub{margin-top:8px}.right .stamp{margin-top:14px;margin-right:6px;font-size:26px;padding:8px 16px}
+.top{display:grid!important;grid-template-columns:auto 1fr auto;align-items:center;gap:20px}
+.top .stamp{justify-self:center;margin:0!important;font-size:26px;padding:8px 16px}
+.right{text-align:right;display:block!important}
+.right .kicker{font-size:15px}
+.right .title{font:800 44px/1.05 "Baloo 2";color:var(--ink);margin-top:4px}
+.right .sub{margin-top:6px!important;font-size:19px}
+.right .loc{font:700 19px Nunito;color:var(--ink);margin-top:4px}
+.right .loc .ic{margin-right:6px}
+</style></head><body>
+<div class="sheet">
+  
+  <div class="top">
+    <img class="logo" src="../assets/brand/logo-full.png" alt="mori.graphy_">
+    <div class="stamp">TOP SECRET<small>CASE FILE</small></div>
+    <div class="right">
+      <div class="kicker">Hồ sơ mật</div>
+      <div class="title">Bảng giá 2026</div>
+      <div class="sub">Mọi khoảnh khắc đều có manh mối</div>
+      <div class="loc"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Hà Nội</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="file" style="--t:var(--sage)" data-no="HỒ SƠ #01">
+      <div class="cat">Cá nhân</div><div class="name">Cá Nhân (Đơn)</div>
+      <div class="prices"><div><b>1.200.000đ</b><small>nửa ngày</small></div><div><b>1.700.000đ</b><small>cả ngày</small></div></div>
+      <ul><li>15–20 ảnh chỉnh sửa</li><li>Chỉnh màu</li><li>Trả file gốc</li></ul>
+    </div>
+    <div class="file" style="--t:var(--dusk)" data-no="HỒ SƠ #02">
+      <div class="cat">Nhóm</div><div class="name">Nhóm 2 (Đôi)</div>
+      <div class="prices"><div><b>1.700.000đ</b><small>nửa ngày</small></div><div><b>2.200.000đ</b><small>cả ngày</small></div></div>
+      <div class="per">850k/người nửa ngày · 1.100k/người cả ngày</div>
+      <ul><li>30–40 ảnh chỉnh sửa</li><li>Chỉnh màu</li><li>Trả file gốc</li></ul>
+    </div>
+    <div class="file" style="--t:var(--rose)" data-no="HỒ SƠ #03">
+      <div class="cat">Nhóm</div><div class="name">Nhóm 3 người</div>
+      <div class="prices"><div><b>2.250.000đ</b><small>nửa ngày</small></div><div><b>2.700.000đ</b><small>cả ngày</small></div></div>
+      <div class="per">750k/người nửa ngày · 900k/người cả ngày</div>
+      <ul><li>45–60 ảnh chỉnh sửa</li><li>Chỉnh màu</li><li>Trả file gốc</li></ul>
+    </div>
+    <div class="stack">
+      <div class="file contact-file" style="--t:var(--stone)" data-no="HỒ SƠ #04">
+        <div class="cat">Nhóm</div><div class="name">Nhóm 4+ người</div>
+        <div class="price">Liên hệ team</div>
+        <p>Nhắn IG để thám tử báo giá theo số người.</p>
+      </div>
+      <div class="file contact-file" style="--t:var(--warm)" data-no="HỒ SƠ #05">
+        <div class="cat">Film</div><div class="name">Chụp Film</div>
+        <div class="price">Liên hệ team</div>
+        <p>Chúng mình có nhận phá án bằng Film nha.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>Chụp buổi tối đến 20:00 <b>+500.000đ</b></div>
+    <div class="note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Đặt cọc <b>20%</b> để mở hồ sơ</div>
+    <div class="note"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v2H3z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="16.5" cy="18" r="1.5"/><path d="M5 11h14"/></svg>Ngoài nội thành: phụ phí đi lại</div>
+  </div>
+
+  <div class="foot">
+    <div class="brand">morigraphy.io.vn</div>
+    <div>IG @mori.graphy_ <span>·</span> 0981 785 082</div>
+  </div>
+</div>
+</body></html>

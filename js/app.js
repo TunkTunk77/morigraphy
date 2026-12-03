@@ -13,7 +13,7 @@
     const d = await (window.__MG_DATA || fetch("/api/data", { cache: "no-store" }).then(r => r.ok ? r.json() : null));
     if (d) {
       Object.assign(window, { HERO: d.hero || window.HERO, SECTIONS: d.sections || {}, STUDIO: d.studio, CATEGORIES: d.categories, SERVICES: d.services, PHOTOGRAPHERS: d.photographers, STAFF: d.staff || [], ADDONS: d.addons,
-        PRODUCTS: d.products, TRAVEL_ZONES: d.zones, SHIFTS: d.shifts || window.SHIFTS, BOOKING_WINDOW_DAYS: d.bookingWindowDays, EVENING: d.evening, LIVE: d.live || {} });
+        PRODUCTS: d.products, TRAVEL_ZONES: d.zones, REVIEWS: d.reviews || [], SHIFTS: d.shifts || window.SHIFTS, BOOKING_WINDOW_DAYS: d.bookingWindowDays, EVENING: d.evening, LIVE: d.live || {} });
       HAS_API = true;
     }
   } catch (e) { /* chạy tĩnh */ }
@@ -220,7 +220,7 @@
       messenger: svg('<path d="M12 2.5C6.6 2.5 2.5 6.4 2.5 11.6c0 2.7 1.1 5 3 6.6V21.5l2.9-1.6c1.1.3 2.3.5 3.6.5 5.4 0 9.5-3.9 9.5-9.1S17.4 2.5 12 2.5z" fill="currentColor"/><path d="m6.6 14.3 3.2-3.4 2.2 1.8 3.4-1.8-3.2 3.4-2.2-1.8z" fill="#fff"/>'),
       instagram: svg('<rect x="3" y="3" width="18" height="18" rx="5.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.3" cy="6.7" r="1.2" fill="currentColor"/>'),
     };
-    const pages = [["#services", "Gói chụp"], ["#team", "Thám tử ảnh"], ["#travel", "Chụp ngoài tỉnh"]].map(([h, l]) => `<a href="${h}">${l}</a>`);
+    const pages = [["#services", "Gói chụp"], ["#team", "Thám tử ảnh"], ["#travel", "Chụp ngoài tỉnh"], ["#reviews", "Đánh giá"]].map(([h, l]) => `<a href="${h}">${l}</a>`);
     const social = [
       phone && ["zalo", "Zalo", `https://zalo.me/${phone}`],
       fb && ["messenger", "Messenger", `https://m.me/${fb}`],
@@ -258,10 +258,10 @@
     $("#teamGrid").innerHTML = PHOTOGRAPHERS.map((p, i) => `
       <button type="button" class="team-card" data-profile="${p.id}" aria-haspopup="dialog">
         <span class="badge-id">MG-0${i + 1}</span>
-        <span class="avatar ph-${p.tone}">${p.avatar ? `<img src="${p.avatar}" alt="" loading="lazy" />` : initials(p.name)}</span>
+        <span class="avatar ph-${p.tone}">${p.avatar ? `<img src="${p.avatar}" alt="Thợ chụp ảnh ${esc(p.name)}" loading="lazy" />` : initials(p.name)}</span>
         <h3>${p.name}</h3>
         <span class="team-meta">${p.role} · ${p.years} năm</span>
-        <span class="rating">${STAR}${p.rating} <span class="team-meta">(${p.reviews} đánh giá)</span></span>
+        <span class="rating">${p.reviews ? `${STAR}${p.rating} <span class="team-meta">(${p.reviews} khách đánh giá)</span>` : `<span class="team-meta">Chưa có đánh giá</span>`}</span>
         <span class="tags">${p.specialties.map(t => `<span class="tag">${t}</span>`).join("")}</span>
         <span class="more">Xem hồ sơ thám tử →</span>
       </button>`).join("");
@@ -811,6 +811,7 @@
     ensureLightbox(); lbList = p.portfolio; lbReturn = trigger;
     lb.hidden = false; showLb(j); $(".lb-close", lb).focus();
   }
+  function openLightboxList(list, j, trigger) { ensureLightbox(); lbList = list; lbReturn = trigger; lb.hidden = false; showLb(j); $(".lb-close", lb).focus(); }
   function closeLightbox() { if (!lb || lb.hidden) return; lb.hidden = true; if (lbReturn) lbReturn.focus({ preventScroll: true }); }
 
   const modal = $("#modal"), dialog = $(".modal-dialog", modal);
@@ -822,7 +823,7 @@
       ${portraitHTML(p)}
       <div class="profile-info">
         <div><p class="eyebrow">${p.role} · ${p.years} năm</p><h2 id="modalTitle">${p.name}</h2>
-          <p class="rating" style="margin-top:6px">${STAR}${p.rating} <span class="team-meta">· ${p.reviews} đánh giá · ${p.surcharge ? "Phụ phí chọn đích danh +" + money(p.surcharge) : "Không phụ phí"}</span></p></div>
+          <p class="rating" style="margin-top:6px">${p.reviews ? `${STAR}${p.rating} ` : ""}<span class="team-meta">${p.reviews ? `· <button type="button" class="link-btn" data-rv-ph="${p.id}">${p.reviews} khách đánh giá</button>` : "Chưa có đánh giá"} · ${p.surcharge ? "Phụ phí chọn đích danh +" + money(p.surcharge) : "Không phụ phí"}</span></p></div>
         <div class="profile-block"><h4>Phong cách</h4><p>${p.style} ${p.bio}</p></div>
         <div class="profile-block"><h4>Chuyên môn</h4><div class="tags">${p.specialties.map(t => `<span class="tag">${t}</span>`).join("")}</div></div>
         ${phAddons(p).length ? `<div class="profile-block"><h4>Dịch vụ đi kèm</h4><div class="tags">${phAddons(p).map(a => `<span class="tag"${a.desc ? ` title="${esc(a.desc)}"` : ""}>${esc(a.name)}</span>`).join("")}</div></div>` : ""}
@@ -837,42 +838,133 @@
     if (M.modalIn) M.modalIn(dialog, $(".modal-backdrop", modal));
     dialog.focus();
   }
-  /* ---------------- Khách đánh giá buổi chụp: /?danhgia=MÃ&t=MÃ_BÍ_MẬT ---------------- */
-  let reviewStars = 0;
+  /* ---------------- Đánh giá kiểu sàn TMĐT (sao + thẻ khen + bình luận + ảnh), khách khác xem được ---------------- */
+  const REVIEWS = window.REVIEWS || [];
+  const RV_LABEL = ["", "Tệ", "Không hài lòng", "Bình thường", "Hài lòng", "Tuyệt vời"];
+  const maskName = n => { const s = String(n || "").trim(); return s.length < 2 ? "K***h" : s[0] + "***" + s[s.length - 1]; };
+  const isoDate = iso => { const d = new Date(iso); return isNaN(d) ? "" : `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`; };
+  const starRow = (n, cls = "") => `<span class="rv-mini${cls}" aria-label="${n} trên 5 sao">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= Math.round(n) ? "is-on" : ""}">${STAR}</span>`).join("")}</span>`;
+
+  /* Một đánh giá (dùng cho trang Đánh giá và màn cảm ơn sau khi gửi) */
+  function reviewCard(r, idx) {
+    return `<article class="rv-item">
+      <span class="rv-ava" aria-hidden="true">${esc((r.name || "K")[0].toUpperCase())}</span>
+      <div class="rv-main">
+        <p class="rv-name">${esc(r.name)}</p>
+        ${starRow(r.stars)}
+        <p class="rv-meta">${isoDate(r.at)}${r.service ? ` | Gói: ${esc(r.service)}` : ""}${r.photographer ? ` · Thám tử ${esc(r.photographer)}` : ""}</p>
+        ${(r.tags || []).length ? `<p class="rv-tags">${r.tags.map(t => `<span>${esc(t)}</span>`).join("")}</p>` : ""}
+        ${r.text ? `<p class="rv-text">${esc(r.text)}</p>` : ""}
+        ${(r.photos || []).length ? `<div class="rv-photos">${r.photos.map((src, j) => idx === undefined ? `<span class="rv-ph"><img src="${esc(src)}" alt="" /></span>`
+          : `<button type="button" class="rv-ph" data-rv-photo="${idx}:${j}" aria-label="Xem ảnh ${j + 1} của ${esc(r.name)}"><img src="${esc(src)}" alt="Ảnh khách ${esc(r.name)} gửi kèm đánh giá" loading="lazy" /></button>`).join("")}</div>` : ""}
+        ${r.reply ? `<div class="rv-reply"><b>Phản hồi của ${esc(S.name)}</b><p>${esc(r.reply.text)}</p></div>` : ""}
+      </div></article>`;
+  }
+
+  /* Trang "Đánh giá": điểm trung bình, lọc theo sao / có bình luận / có ảnh / thám tử, danh sách */
+  let rvFilter = "all", rvShown = 6;
+  function rvMatch(r, f) {
+    if (f === "all") return true;
+    if (f === "text") return !!r.text;
+    if (f === "photo") return (r.photos || []).length > 0;
+    if (f.startsWith("ph:")) return r.photographerId === f.slice(3);
+    return r.stars === Number(f);
+  }
+  function renderReviews() {
+    const box = $("#reviewsBox"); if (!box) return;
+    if (!REVIEWS.length) { box.innerHTML = `<div class="empty">Chưa có đánh giá nào. Sau buổi chụp, team gửi bạn link để chấm sao và để lại cảm nhận.</div>`; return; }
+    const avg = REVIEWS.reduce((a, r) => a + r.stars, 0) / REVIEWS.length;
+    const cnt = f => REVIEWS.filter(r => rvMatch(r, f)).length;
+    const ph = rvFilter.startsWith("ph:") ? phById(rvFilter.slice(3)) : null;
+    const chips = [["all", "Tất cả"], ...[5, 4, 3, 2, 1].map(n => [String(n), `${n} Sao (${cnt(String(n))})`]), ["text", `Có bình luận (${cnt("text")})`], ["photo", `Có hình ảnh (${cnt("photo")})`],
+      ...(ph ? [[rvFilter, `Thám tử ${ph.name} (${cnt(rvFilter)})`]] : [])];
+    const list = REVIEWS.map((r, i) => [r, i]).filter(([r]) => rvMatch(r, rvFilter));
+    box.innerHTML = `<div class="rv-summary">
+        <div class="rv-score"><p><b>${avg.toFixed(1)}</b> trên 5</p>${starRow(avg, " rv-mini-lg")}<small>${REVIEWS.length} đánh giá</small></div>
+        <div class="rv-filters" role="group" aria-label="Lọc đánh giá">${chips.map(([k, l]) => `<button type="button" class="rv-chip${k === rvFilter ? " is-active" : ""}" data-rv-filter="${k}" aria-pressed="${k === rvFilter}">${l}</button>`).join("")}</div>
+      </div>
+      <div class="rv-list">${list.length ? list.slice(0, rvShown).map(([r, i]) => reviewCard(r, i)).join("") : `<p class="empty">Chưa có đánh giá phù hợp.</p>`}</div>
+      ${list.length > rvShown ? `<button type="button" class="btn btn-ghost rv-more" data-rv-more>Xem thêm đánh giá (${list.length - rvShown})</button>` : ""}`;
+  }
+
+  /* Khách viết đánh giá: /?danhgia=MÃ&t=MÃ_BÍ_MẬT */
+  const rv = { stars: 0, tags: new Set(), photos: [], uploading: 0 };
+  async function shrinkImage(file, max = 1600) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error(`${file.name}: chỉ nhận ảnh JPG, PNG, WebP`);
+    const bmp = await createImageBitmap(file), k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); bmp.close && bmp.close();
+    let blob = await new Promise(r => c.toBlob(r, "image/webp", 0.82));
+    if (!blob || blob.type !== "image/webp") blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.85));
+    return blob;
+  }
+  const MAX_RV_PHOTOS = 5;
+  function rvPhotosHTML() {
+    return `${rv.photos.map((src, i) => `<span class="rv-ph"><img src="${esc(src)}" alt="Ảnh ${i + 1}" /><button type="button" class="rv-ph-del" data-rv-del="${i}" aria-label="Bỏ ảnh ${i + 1}">×</button></span>`).join("")}
+      ${rv.uploading ? `<span class="rv-ph rv-ph-wait">Đang tải…</span>` : ""}
+      ${rv.photos.length + rv.uploading < MAX_RV_PHOTOS ? `<label class="rv-ph rv-ph-add"><input type="file" id="rvFile" accept="image/jpeg,image/png,image/webp" multiple hidden />
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+        <span>Thêm ảnh<br />${rv.photos.length}/${MAX_RV_PHOTOS}</span></label>` : ""}`;
+  }
   function reviewHTML(r, msg) {
     const head = `<p class="eyebrow">Hồ sơ ${esc(r.code)}</p><h2 id="modalTitle">Đánh giá buổi chụp</h2>
-      <p class="sum-fine">${esc(r.serviceName)} · thám tử ${esc(r.photographerName)} · ${dateLabel(r.date)}</p>`;
-    const stars = (n, live) => `<div class="rv-stars"${live ? ' role="radiogroup" aria-label="Số sao"' : ""}>${[1, 2, 3, 4, 5].map(i => live
-      ? `<button type="button" class="rv-star${i <= n ? " is-on" : ""}" data-rv-star="${i}" role="radio" aria-checked="${i === n}" aria-label="${i} sao">${STAR}</button>`
-      : `<span class="rv-star${i <= n ? " is-on" : ""}">${STAR}</span>`).join("")}</div>`;
+      <p class="sum-fine">${esc(r.serviceName)} · thám tử ${esc(String(r.photographerName || "").replace(/ \(team xếp\)$/, ""))} · ${dateLabel(r.date)}</p>`;
     let body;
-    if (r.review) body = `${stars(r.review.stars)}${r.review.text ? `<p>“${esc(r.review.text)}”</p>` : ""}<p class="sum-fine">Cảm ơn ${esc(r.customerName)} đã đánh giá!</p>`;
-    else if (!r.done) body = `<p>Hồ sơ chưa khép. Sau buổi chụp, bạn mở lại link này để đánh giá nhé.</p>`;
-    else body = `${stars(reviewStars, true)}
-      <div class="field"><label for="rv_text">Cảm nhận của bạn <small>(không bắt buộc)</small></label><textarea id="rv_text" maxlength="500" placeholder="Buổi chụp thế nào?"></textarea></div>
+    if (r.review) {
+      const mine = { ...r.review, name: r.review.anonymous ? maskName(r.review.name) : r.review.name, service: r.serviceName, photographer: String(r.photographerName || "").replace(/ \(team xếp\)$/, "") };
+      body = `<div class="rv-list rv-list-one">${reviewCard(mine)}</div><p class="sum-fine">Cảm ơn ${esc(r.review.name || r.customerName)} đã đánh giá! Đánh giá của bạn đã hiện trên trang.</p>
+        <a class="btn btn-ghost" href="#reviews" data-close>Xem đánh giá của khách khác</a>`;
+    } else if (!r.done) body = `<p>Hồ sơ chưa khép. Sau buổi chụp, bạn mở lại link này để đánh giá nhé.</p>`;
+    else body = `<div class="rv-rate"><span class="rv-q">Chất lượng buổi chụp</span>
+        <div class="rv-stars" role="radiogroup" aria-label="Số sao">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="rv-star${i <= rv.stars ? " is-on" : ""}" data-rv-star="${i}" role="radio" aria-checked="${i === rv.stars}" aria-label="${i} sao: ${RV_LABEL[i]}">${STAR}</button>`).join("")}</div>
+        <span class="rv-label" id="rvLabel">${RV_LABEL[rv.stars] || ""}</span></div>
+      <div class="rv-tagpick" role="group" aria-label="Điều bạn thích">${(r.tags || []).map(t => `<button type="button" class="rv-chip${rv.tags.has(t) ? " is-active" : ""}" data-rv-tag="${esc(t)}" aria-pressed="${rv.tags.has(t)}">${esc(t)}</button>`).join("")}</div>
+      <div class="field"><label for="rv_text">Cảm nhận của bạn</label><textarea id="rv_text" maxlength="1000" placeholder="Ekip, ảnh, cách tạo dáng, thời gian trả ảnh… Chia sẻ để khách sau tham khảo nhé."></textarea><small class="rv-count" id="rvCount">0/1000</small></div>
+      <div class="field"><span class="rv-q">Ảnh thực tế <small>(không bắt buộc, tối đa ${MAX_RV_PHOTOS} ảnh)</small></span><div class="rv-photos rv-photos-edit" id="rvPhotos">${rvPhotosHTML()}</div></div>
+      <div class="field"><label for="rv_name">Tên hiển thị</label><input id="rv_name" maxlength="40" value="${esc(r.customerName)}" autocomplete="name" />
+        <label class="check rv-anon"><input type="checkbox" id="rv_anon" /> <span>Đánh giá ẩn danh <small id="rvAnonHint">— tên sẽ hiện là ${esc(maskName(r.customerName))}</small></span></label></div>
       <p class="err" id="rvErr" role="alert">${msg ? esc(msg) : ""}</p>
-      <button type="button" class="btn btn-primary" id="btnReview">Gửi đánh giá</button>`;
+      <button type="button" class="btn btn-primary" id="btnReview">Hoàn thành</button>`;
     return `<div class="review-box">${head}${body}</div>`;
   }
   async function openReview(code, t) {
     let r;
     try { const res = await fetch(`/api/bookings/review?code=${encodeURIComponent(code)}&t=${encodeURIComponent(t)}`); r = await res.json(); if (!res.ok) throw new Error(r.error); }
     catch (e) { toast(e.message || "Không mở được trang đánh giá"); return; }
-    reviewStars = 0; openReview.ctx = { code, t, r };
+    Object.assign(rv, { stars: 0, tags: new Set(), photos: [], uploading: 0 }); openReview.ctx = { code, t, r };
     $("#modalBody").innerHTML = reviewHTML(r);
     lastFocus = document.activeElement; modal.hidden = false; document.body.style.overflow = "hidden";
     if (M.modalIn) M.modalIn(dialog, $(".modal-backdrop", modal));
     dialog.focus();
   }
+  async function addReviewPhotos(files) {
+    const { code, t } = openReview.ctx || {};
+    const pick = Array.from(files).slice(0, MAX_RV_PHOTOS - rv.photos.length - rv.uploading);
+    rv.uploading += pick.length; $("#rvPhotos").innerHTML = rvPhotosHTML();
+    for (const f of pick) {
+      try {
+        const blob = await shrinkImage(f);
+        const res = await fetch(`/api/bookings/review/photo?code=${encodeURIComponent(code)}&t=${encodeURIComponent(t)}`, { method: "POST", headers: { "Content-Type": blob.type }, body: blob });
+        const d = await res.json(); if (!res.ok) throw new Error(d.error); rv.photos.push(d.src);
+      } catch (e) { toast(e.message || "Không tải được ảnh"); }
+      rv.uploading--; const box = $("#rvPhotos"); if (box) box.innerHTML = rvPhotosHTML();
+    }
+  }
   async function sendReview() {
     const { code, t } = openReview.ctx || {}, err = $("#rvErr"), btn = $("#btnReview");
-    if (!reviewStars) { err.textContent = "Chọn số sao nhé."; return; }
+    if (!rv.stars) { err.textContent = "Chọn số sao nhé."; return; }
+    if (rv.uploading) { err.textContent = "Đợi ảnh tải xong nhé."; return; }
     btn.disabled = true; btn.textContent = "Đang gửi…";
     try {
-      const res = await fetch("/api/bookings/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, t, stars: reviewStars, text: $("#rv_text").value }) });
+      const res = await fetch("/api/bookings/review", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, t, stars: rv.stars, text: $("#rv_text").value, tags: [...rv.tags], photos: rv.photos, name: $("#rv_name").value, anonymous: $("#rv_anon").checked }) });
       const r = await res.json(); if (!res.ok) throw new Error(r.error);
       $("#modalBody").innerHTML = reviewHTML(r); history.replaceState(null, "", location.pathname + location.hash);
-    } catch (e) { btn.disabled = false; btn.textContent = "Gửi đánh giá"; err.textContent = e.message || "Không gửi được, thử lại sau."; }
+      // Hiện ngay trong trang Đánh giá
+      const mine = { name: r.review.anonymous ? maskName(r.review.name) : r.review.name, stars: r.review.stars, text: r.review.text, tags: r.review.tags, photos: r.review.photos, at: r.review.at,
+        service: r.serviceName, photographer: String(r.photographerName || "").replace(/ \(team xếp\)$/, "") };
+      REVIEWS.unshift(mine); renderReviews();
+    } catch (e) { btn.disabled = false; btn.textContent = "Hoàn thành"; err.textContent = e.message || "Không gửi được, thử lại sau."; }
   }
 
   async function closeModal() {
@@ -911,7 +1003,13 @@
     }
     if (t.matches("[data-lightbox]")) { const [pid, j] = t.dataset.lightbox.split(":"); openLightbox(pid, Number(j), t); return; }
     if (t.matches("[data-close]")) { closeModal(); return; }
-    if (t.matches("[data-rv-star]")) { reviewStars = Number(t.dataset.rvStar); $$("[data-rv-star]").forEach(b => { const on = Number(b.dataset.rvStar) <= reviewStars; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", String(Number(b.dataset.rvStar) === reviewStars)); }); $("#rvErr").textContent = ""; return; }
+    if (t.matches("[data-rv-star]")) { rv.stars = Number(t.dataset.rvStar); $$("[data-rv-star]").forEach(b => { const on = Number(b.dataset.rvStar) <= rv.stars; b.classList.toggle("is-on", on); b.setAttribute("aria-checked", String(Number(b.dataset.rvStar) === rv.stars)); }); $("#rvLabel").textContent = RV_LABEL[rv.stars]; $("#rvErr").textContent = ""; return; }
+    if (t.matches("[data-rv-tag]")) { const k = t.dataset.rvTag; rv.tags.has(k) ? rv.tags.delete(k) : rv.tags.add(k); t.classList.toggle("is-active", rv.tags.has(k)); t.setAttribute("aria-pressed", String(rv.tags.has(k))); return; }
+    if (t.matches("[data-rv-del]")) { rv.photos.splice(Number(t.dataset.rvDel), 1); $("#rvPhotos").innerHTML = rvPhotosHTML(); return; }
+    if (t.matches("[data-rv-filter]")) { rvFilter = t.dataset.rvFilter; rvShown = 6; renderReviews(); return; }
+    if (t.matches("[data-rv-more]")) { rvShown += 10; renderReviews(); return; }
+    if (t.matches("[data-rv-photo]")) { const [i, j] = t.dataset.rvPhoto.split(":").map(Number); const r = REVIEWS[i]; if (r) openLightboxList(r.photos.map(src => ({ src, title: `Ảnh của ${r.name}` })), j, t); return; }
+    if (t.matches("[data-rv-ph]")) { rvFilter = "ph:" + t.dataset.rvPh; rvShown = 6; renderReviews(); closeModal(); openPage("reviews"); return; }
     if (t.id === "btnReview") { sendReview(); return; }
     if (t.matches("[data-book-with]")) {
       const p = phById(t.dataset.bookWith); setPhotographer(p.id);
@@ -974,6 +1072,12 @@
   document.addEventListener("change", e => {
     if (e.target.id === "tvZone") { tvState.zoneId = e.target.value; $("#tvResult").innerHTML = travelResult(); }
     else if (e.target.id === "tvCount") { tvState.count = Number(e.target.value) || 1; $("#tvResult").innerHTML = travelResult(); }
+    else if (e.target.id === "rvFile") { addReviewPhotos(e.target.files); }
+    else if (e.target.id === "rv_anon") { const n = $("#rv_name").value; $("#rvAnonHint").textContent = `— tên sẽ hiện là ${maskName(n)}`; }
+  });
+  document.addEventListener("input", e => {
+    if (e.target.id === "rv_text") $("#rvCount").textContent = `${e.target.value.length}/1000`;
+    if (e.target.id === "rv_name") $("#rvAnonHint").textContent = `— tên sẽ hiện là ${maskName(e.target.value)}`;
   });
   view.addEventListener("change", e => {
     const el = e.target;
@@ -1013,14 +1117,14 @@
 
 
   /* ---------------- Khởi động ---------------- */
-  renderStatic(); renderServices(); renderTeam(); renderExtras(); renderTravel();
+  renderStatic(); renderServices(); renderTeam(); renderReviews(); renderExtras(); renderTravel();
   { const q = new URLSearchParams(location.search); if (q.get("danhgia") && q.get("t") && HAS_API) openReview(q.get("danhgia"), q.get("t")); }
   showForm();
 
   /* ---------------- Mỗi mục menu là một trang riêng ----------------
      Trang chủ = ảnh bìa + dải kêu gọi; các trang khác chỉ hiện đúng phần đó.
      Địa chỉ vẫn là #services, #team… nên nút quay lại của trình duyệt dùng được. */
-  const PAGES = ["services", "team", "travel", "booking", "contact"];
+  const PAGES = ["services", "team", "travel", "booking", "contact", "reviews"];
   const CTA_ON = ["home", "services", "team", "travel"];
   const pageOf = () => { const id = decodeURIComponent(location.hash.slice(1)); return PAGES.includes(id) ? id : "home"; };
   let curPage = null;

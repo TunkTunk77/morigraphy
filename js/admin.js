@@ -112,9 +112,9 @@
       fields: [["name", "Tên gói", "text"], ["category", "Danh mục", "text"], ["tone", "Màu ảnh giữ chỗ", "tone"], ["price", "Giá nửa ngày (đ)", "money"], ["priceFull", "Giá cả ngày (đ) — 0 là giống nửa ngày", "money"], ["contact", "Hiện nút “Liên hệ team” trên gói", "bool"],
         ["desc", "Mô tả ngắn", "textarea", "full"], ["includes", "Bao gồm (mỗi dòng một ý)", "lines", "full"]] },
     photographers: { title: "Thám tử ảnh", intro: "Thông tin thợ, ngày làm việc, các gói nhận chụp và phụ phí khi khách chọn đích danh.", prefix: "ph",
-      blank: () => ({ name: "Thám tử mới", phone: "", role: "Thám tử", years: 1, rating: 5, reviews: 0, surcharge: 0, tone: "stone", specialties: [], style: "", bio: "", workDays: [1, 2, 3, 4, 5, 6], services: [], addons: [], avatar: "", portfolio: [] }),
-      side: x => (x.surcharge ? "+" + money(x.surcharge) : "Không phụ phí"), sub: x => `${x.role}${x.phone ? " · " + x.phone : ""} · ${x.years} năm · ★ ${x.rating} · ${(x.portfolio || []).length} ảnh portfolio · ${(x.addons || []).length} dịch vụ đi kèm${x.payment && x.payment.enabled ? " · có TK nhận cọc riêng" : ""}`,
-      fields: [["avatar", "Ảnh đại diện", "image"], ["name", "Họ tên", "text"], ["phone", "Số điện thoại / Zalo riêng", "text"], ["role", "Chức danh", "text"], ["years", "Số năm kinh nghiệm", "number"], ["rating", "Điểm đánh giá (0–5)", "decimal"], ["reviews", "Số đánh giá", "number"],
+      blank: () => ({ name: "Thám tử mới", phone: "", role: "Thám tử", years: 1, surcharge: 0, tone: "stone", specialties: [], style: "", bio: "", workDays: [1, 2, 3, 4, 5, 6], services: [], addons: [], avatar: "", portfolio: [] }),
+      side: x => (x.surcharge ? "+" + money(x.surcharge) : "Không phụ phí"), sub: x => `${x.role}${x.phone ? " · " + x.phone : ""} · ${x.years} năm · ${phRating(x)} · ${(x.portfolio || []).length} ảnh portfolio · ${(x.addons || []).length} dịch vụ đi kèm${x.payment && x.payment.enabled ? " · có TK nhận cọc riêng" : ""}`,
+      fields: [["avatar", "Ảnh đại diện", "image"], ["name", "Họ tên", "text"], ["phone", "Số điện thoại / Zalo riêng", "text"], ["role", "Chức danh", "text"], ["years", "Số năm kinh nghiệm", "number"],
         ["surcharge", "Phụ phí chọn đích danh (đ)", "money"], ["tone", "Màu dự phòng (khi chưa có ảnh)", "tone"], ["specialties", "Chuyên môn (mỗi dòng một ý)", "lines"], ["workDays", "Ngày làm việc", "days", "full"], ["services", "Nhận chụp các gói", "services", "full"], ["addons", "Dịch vụ đi kèm của thám tử này (đồ riêng)", "addonlist", "full"],
         ["style", "Phong cách", "textarea", "full"], ["bio", "Giới thiệu", "textarea", "full"], ["portfolio", "Portfolio — ảnh thám tử đã chụp", "portfolio", "full"], ["payment", "Tài khoản nhận cọc riêng", "bank", "full"]] },
     addons: { title: "Dịch vụ đi kèm", intro: "Khách chọn số lượng ở bước 4. “Thêm phút” cộng vào thời lượng buổi chụp.", prefix: "ad",
@@ -358,7 +358,7 @@
           <div class="field full"><span class="label" style="font-size:13px;font-weight:500">Các con số thống kê (tối đa 4)</span>
             <div class="stat-rows">${h.stats.map((s, i) => `<div class="stat-row">
               <select data-path="hero.stats.${i}.auto" data-type="text" data-rerender aria-label="Cách tính con số ${i + 1}">${STAT_AUTO.map(([k, l]) => `<option value="${k}" ${(s.auto || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-              ${s.auto ? `<span class="stat-auto">${esc(window.statValue(s.auto, adminLive()))}</span>` : `<input type="text" data-path="hero.stats.${i}.value" data-type="text" value="${esc(s.value)}" placeholder="VD: 2.400+" aria-label="Con số ${i + 1}" />`}
+              ${s.auto ? `<span class="stat-auto"${s.auto === "rating" ? ` title="Trung bình số sao khách gửi qua link đánh giá (nút “Sao chép link đánh giá” ở đơn đã Hoàn tất)"` : ""}>${esc(window.statValue(s.auto, adminLive()) || "Chưa có khách đánh giá · đang ẩn")}</span>` : `<input type="text" data-path="hero.stats.${i}.value" data-type="text" value="${esc(s.value)}" placeholder="VD: 2.400+" aria-label="Con số ${i + 1}" />`}
               <input type="text" data-path="hero.stats.${i}.label" data-type="text" value="${esc(s.label)}" placeholder="VD: hồ sơ đã khép" aria-label="Mô tả con số ${i + 1}" />
               <button type="button" class="icon-btn danger" data-stat-del="${i}" aria-label="Xóa con số ${i + 1}">✕</button></div>`).join("")}</div>
             ${h.stats.length < 4 ? `<button type="button" class="link-btn" data-stat-add style="margin-top:8px;align-self:flex-start">+ Thêm con số</button>` : ""}</div>
@@ -392,7 +392,25 @@
     updateHeroPreview();
   }
   // Con số trang chủ: tự tính hay nhập tay
-  const STAT_AUTO = [["", "Nhập tay"], ["closed", "Tự tính: hồ sơ khép"], ["rating", "Tự tính: đánh giá"], ["team", "Tự tính: số thám tử"]];
+  const STAT_AUTO = [["", "Nhập tay"], ["closed", "Tự tính: hồ sơ khép"], ["rating", "Điểm khách đánh giá"], ["team", "Tự tính: số thám tử"]];
+  // Đánh giá của khách trong thẻ đơn: sao, thẻ khen, ảnh, ẩn/hiện trên web, trả lời công khai
+  function reviewAdminHTML(b) {
+    const r = b.review;
+    return `<div class="rv-admin${r.hidden ? " is-hidden" : ""}">
+      <small class="rv-line">${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)} · ${esc(r.name || b.customer.name)}${r.anonymous ? " (ẩn danh)" : ""}</small>
+      <span class="rv-state ${r.hidden ? "is-off" : "is-on"}">${r.hidden ? "Đã ẩn khỏi web" : "Đang hiện trên web"}</span>
+      ${(r.tags || []).length ? `<small>${r.tags.map(esc).join(" · ")}</small>` : ""}
+      ${r.text ? `<small>“${esc(r.text)}”</small>` : ""}
+      ${(r.photos || []).length ? `<span class="rv-admin-ph">${r.photos.map(src => `<a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="Ảnh khách gửi" loading="lazy" /></a>`).join("")}</span>` : ""}
+      <textarea data-rv-reply="${esc(b.code)}" maxlength="600" placeholder="Trả lời công khai dưới đánh giá…" aria-label="Trả lời đánh giá">${esc((r.reply || {}).text || "")}</textarea>
+      <button type="button" class="btn btn-sm ${r.hidden ? "btn-primary" : "btn-ghost"} rv-toggle" data-rv-hide="${esc(b.code)}">${r.hidden ? "Hiện lại trên web" : "Ẩn khỏi web"}</button>
+      <small class="rv-note">${r.hidden ? "Khách khác không thấy đánh giá này. Số sao vẫn được tính." : "Ẩn khi đánh giá spam hoặc không phù hợp. Số sao vẫn được tính."}</small></div>`;
+  }
+  // Điểm của từng thám tử = trung bình sao khách chấm ở các đơn của thám tử đó
+  function phRating(x) {
+    const rv = bookings.filter(b => b.photographerId === x.id && b.review && b.review.stars);
+    return rv.length ? `★ ${(Math.round(rv.reduce((s, b) => s + b.review.stars, 0) / rv.length * 10) / 10)} (${rv.length} khách)` : "chưa có khách đánh giá";
+  }
   function adminLive() {
     const rv = bookings.filter(b => b.review && b.review.stars);
     return { closed: bookings.filter(b => b.status === "done").length, team: draft.photographers.length, rating: rv.length ? Math.round(rv.reduce((s, b) => s + b.review.stars, 0) / rv.length * 10) / 10 : null };
@@ -440,8 +458,8 @@
             <small>${esc(b.serviceName)} · ${esc(b.photographerName)}${b.staffName ? " · Staff: " + esc(b.staffName) : ""}</small>
             <small>${esc(b.zoneName)}${b.address ? " · " + esc(b.address) : ""}${b.nights ? ` · ${b.nights} đêm` : ""}${b.fullDay ? " · khóa trọn ngày" : ""}</small>
             ${b.customer.note ? `<small>Ghi chú khách: “${esc(b.customer.note)}”</small>` : ""}
-            ${b.review ? `<small class="rv-line">Khách đánh giá ${"★".repeat(b.review.stars)}${"☆".repeat(5 - b.review.stars)}${b.review.text ? ` · “${esc(b.review.text)}”` : ""}</small>`
-              : b.status === "done" && b.viewToken ? `<small><button type="button" class="link-btn" data-copy-text="${esc(location.origin + "/?danhgia=" + encodeURIComponent(b.code) + "&t=" + b.viewToken)}">Sao chép link đánh giá</button> gửi khách qua Zalo / Instagram</small>` : ""}</div>
+            ${b.review ? reviewAdminHTML(b)
+              : b.status === "done" && b.viewToken ? `<div class="rv-ask"><button type="button" class="btn btn-primary btn-sm rv-copy" data-copy-text="${esc(location.origin + "/?danhgia=" + encodeURIComponent(b.code) + "&t=" + b.viewToken)}"><span aria-hidden="true">★</span> Sao chép link đánh giá</button><small>Gửi khách qua Zalo / Instagram</small></div>` : ""}</div>
           <div><span class="money">${money(b.total)}${b.needsQuote ? "*" : ""}</span><small>Cọc ${money(b.deposit)}</small>
             ${b.transferNote ? `<small>Nội dung CK: <b style="font-family:var(--font-mono)">${esc(b.transferNote)}</b></small>` : ""}
             ${(b.payments || []).length ? `<small class="paid-line">Đã nhận ${money(b.payments.reduce((s, x) => s + x.amount, 0))} tự động${b.depositedAt ? " · " + new Date(b.depositedAt).toLocaleString("vi-VN") : ""}</small>` : ""}
@@ -713,6 +731,12 @@
     if (t.dataset.smonth) { const [y, m] = sched.month.split("-").map(Number); sched.month = keyOf(new Date(y, m - 1 + Number(t.dataset.smonth), 1)).slice(0, 7); renderSection(); return; }
     if (t.dataset.sday) { toggleBlock(t.dataset.sday); return; }
     if (t.dataset.invoice) { const b = bookings.find(x => x.code === t.dataset.invoice); if (b) downloadBookingInvoice(b, t); return; }
+    if (t.dataset.rvHide) { const b = bookings.find(x => x.code === t.dataset.rvHide); if (!b || !b.review) return;
+      const want = !b.review.hidden; t.disabled = true;
+      try { const bk = await api("/api/admin/bookings/" + encodeURIComponent(b.code), { method: "PATCH", body: JSON.stringify({ reviewHidden: want }) });
+        if (!!(bk.review && bk.review.hidden) !== want) { t.disabled = false; toast("Máy chủ chưa cập nhật bản mới, hãy khởi động lại server rồi thử lại"); return; }
+        Object.assign(b, bk); renderSection(); toast(want ? "Đã ẩn đánh giá khỏi web" : "Đã hiện lại đánh giá trên web"); }
+      catch (ex) { toast(ex.message); } return; }
     if (t.dataset.copyText !== undefined) { try { await navigator.clipboard.writeText(t.dataset.copyText); toast("Đã sao chép"); } catch (err) { toast("Không sao chép được, hãy chọn và copy thủ công"); } return; }
     if (t.dataset.payhook) {
       const act = t.dataset.payhook;
@@ -851,6 +875,11 @@
     if (el.dataset.status) {
       try { const bk = await api("/api/admin/bookings/" + encodeURIComponent(el.dataset.status), { method: "PATCH", body: JSON.stringify({ status: el.value }) });
         Object.assign(bookings.find(b => b.code === bk.code), bk); renderNav(); renderSection(); toast(`${bk.code}: ${STATUS[bk.status]}`); }
+      catch (ex) { toast(ex.message); }
+    }
+    if (el.dataset.rvReply) {
+      try { const bk = await api("/api/admin/bookings/" + encodeURIComponent(el.dataset.rvReply), { method: "PATCH", body: JSON.stringify({ reviewReply: el.value }) });
+        Object.assign(bookings.find(b => b.code === bk.code), bk); toast(el.value.trim() ? "Đã đăng trả lời" : "Đã xoá trả lời"); }
       catch (ex) { toast(ex.message); }
     }
     if (el.dataset.note) {
