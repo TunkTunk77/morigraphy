@@ -23,6 +23,7 @@ const FILES = {
   payhook: path.join(DATA_DIR, "payhook.json"), // khóa bí mật webhook SePay (không công khai)
   blocks: path.join(DATA_DIR, "blocks.json"),   // ngày bận admin tích tay cho từng thám tử
   notify: path.join(DATA_DIR, "notify.json"),   // Telegram + đăng ký thông báo điện thoại (bí mật)
+  invoices: path.join(DATA_DIR, "invoices.json"), // lịch từ hoá đơn admin tự làm (bot Telegram đọc cùng đơn đặt lịch)
 };
 const PORT = Number(process.env.PORT || 5173);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -415,13 +416,16 @@ function notifyBooking(bk) {
   notifySubject().then(sub => notifier.send({ title: `Đơn mới ${bk.code}`, body: `${bk.customer.name} · ${bk.serviceName} · ${dmy(bk.date)} ${SHIFT_VN[bk.time] || ""}`, url: "/admin.html#bookings", tag: bk.code, text: lines.join("\n") }, sub));
 }
 /* Bot Telegram: xem lịch khách đã đặt bằng lệnh. Chỉ chat có trong danh sách nhận báo mới xem được. */
-const STATUS_VN = { new: "Mới", confirmed: "Đã xác nhận", deposited: "Đã cọc", done: "Hoàn tất", cancelled: "Đã hủy" };
+const STATUS_VN = { new: "Mới", confirmed: "Đã xác nhận", deposited: "Đã cọc", paid: "Đã thanh toán đủ", done: "Hoàn tất", cancelled: "Đã hủy" };
+const placeOf = b => [b.zoneName, b.address].filter(Boolean).join(" · ") || "—";
+// Đơn đặt lịch + lịch từ hoá đơn tự làm (bỏ đơn đã hủy)
+async function allSchedule() { return [...await readJSON(FILES.bookings, []), ...await readJSON(FILES.invoices, [])].filter(b => b.status !== "cancelled" && b.date); }
 const WEEKDAY_VN = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
 // Ngày theo giờ Việt Nam (máy chủ/Docker có thể chạy giờ UTC)
 const vnKey = (offsetDays = 0) => { const d = new Date(Date.now() + 7 * 3600000 + offsetDays * 86400000); return d.toISOString().slice(0, 10); };
 const dayTitle = k => { const d = new Date(k + "T00:00:00Z"); return `📅 ${WEEKDAY_VN[d.getUTCDay()]}, ${dmy(k)}`; };
 const SHIFT_ORDER = { morning: 0, full: 1, afternoon: 2 };
-const bookingLine = b => `• ${shiftVN(b)} · ${b.customer.name} ${b.customer.phone}\n   ${b.serviceName} · ${b.photographerName}${b.staffName ? " + " + b.staffName : ""}\n   📍 ${b.zoneName} · ${b.address}\n   ${b.code} · ${STATUS_VN[b.status] || b.status} · Tổng ${vnd(b.total)}${b.status === "deposited" || b.status === "done" ? "" : " · Cọc " + vnd(b.deposit)}`;
+const bookingLine = b => `• ${shiftVN(b)} · ${b.customer.name} ${b.customer.phone}\n   ${b.serviceName} · ${b.photographerName}${b.staffName ? " + " + b.staffName : ""}\n   📍 ${placeOf(b)}\n   ${b.code}${b.manual ? " 🧾" : ""} · ${STATUS_VN[b.status] || b.status} · Tổng ${vnd(b.total)}${["deposited", "done", "paid"].includes(b.status) ? "" : " · Cọc " + vnd(b.deposit)}`;
 function listByDay(list, empty) {
   if (!list.length) return empty;
   const by = {}; for (const b of list) (by[b.date] ||= []).push(b);
@@ -431,7 +435,7 @@ const BOT_HELP = "Mori Graphy · xem lịch khách đặt\n\n/homnay  lịch hô
 async function botReply(text, allowed, chatId) {
   const words = String(text).trim().split(/\s+/), cmd = (words[0] || "").toLowerCase().replace(/@\w+$/, "").replace(/^\//, "");
   if (!allowed) return `Chat này chưa được phép xem lịch.\nChat ID của bạn: ${chatId}\nNhờ admin thêm ID này ở Admin → Thông báo → Telegram.`;
-  const all = (await readJSON(FILES.bookings, [])).filter(b => b.status !== "cancelled");
+  const all = await allSchedule();
   const today = vnKey(0);
   const range = (from, to) => all.filter(b => b.date >= from && b.date <= to);
   switch (cmd) {
@@ -450,12 +454,12 @@ async function botReply(text, allowed, chatId) {
     case "don": case "order": {
       const q = (words[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (!q) return "Gõ kèm mã đơn, ví dụ: /don MG-261129-ABCD";
-      const b = (await readJSON(FILES.bookings, [])).find(x => x.code.replace(/-/g, "") === q || x.code.replace(/-/g, "").endsWith(q));
+      const b = [...await readJSON(FILES.bookings, []), ...await readJSON(FILES.invoices, [])].find(x => x.code.replace(/-/g, "") === q || x.code.replace(/-/g, "").endsWith(q));
       if (!b) return `Không tìm thấy đơn ${words[1]}.`;
       const paid = (b.payments || []).reduce((s, p) => s + p.amount, 0);
       return [`📄 ${b.code} · ${STATUS_VN[b.status] || b.status}`, `Khách: ${b.customer.name} · ${b.customer.phone}${b.customer.instagram ? " · IG @" + b.customer.instagram : ""}${b.customer.email ? " · " + b.customer.email : ""}`,
         `Ngày: ${dayTitle(b.date).slice(3)} · ${shiftVN(b)}`, `Gói: ${b.serviceName}`, `Thám tử: ${b.photographerName}${b.staffName ? " · Staff: " + b.staffName : ""}`,
-        `Nơi chụp: ${b.zoneName} · ${b.address}`, ...(b.lines || []).map(([k, v]) => `  ${k}: ${vnd(v)}`), `Tổng: ${vnd(b.total)} · Cọc: ${vnd(b.deposit)}${paid ? ` · Đã nhận: ${vnd(paid)}` : ""}`,
+        `Nơi chụp: ${placeOf(b)}`, ...(b.lines || []).map(([k, v]) => `  ${k}: ${vnd(v)}`), `Tổng: ${vnd(b.total)} · Cọc: ${vnd(b.deposit)}${paid ? ` · Đã nhận: ${vnd(paid)}` : ""}`,
         b.customer.note ? `Ghi chú khách: ${b.customer.note}` : "", b.adminNote ? `Ghi chú nội bộ: ${b.adminNote}` : ""].filter(Boolean).join("\n");
     }
     default: return "Mình chưa hiểu lệnh này.\n\n" + BOT_HELP;
@@ -912,7 +916,7 @@ async function adminApi(req, res, p, method) {
   // Thông báo có đơn: Telegram + thiết bị đã bật thông báo
   if (p === "/api/admin/notify" && method === "GET") return send(res, 200, await notifier.status());
   if (p === "/api/admin/notify" && method === "POST") {
-    const b = await readBody(req, 10000);
+    const b = await readBody(req, 6_000_000); // có thể kèm ảnh hoá đơn
     if (b.action === "telegram") {
       const token = String(b.token || "").trim(), chatIds = [...new Set((Array.isArray(b.chatIds) ? b.chatIds : String(b.chatIds || "").split(/[\s,]+/)).map(x => String(x).trim()).filter(Boolean))];
       if (token && !/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(token)) return send(res, 400, { error: "Mã bot Telegram không đúng dạng (VD 123456789:AAH...)" });
@@ -948,8 +952,29 @@ async function adminApi(req, res, p, method) {
         v.note ? `Ghi chú: ${t(v.note, 300)}` : "",
         `Người làm: ${t(s.user, 40)}`,
       ].filter(Boolean).join("\n");
-      const r = await notifier.send({ title: `${b.kind === "update" ? "Cập nhật hoá đơn" : "Hoá đơn mới"} ${code}`, body: `${name} · ${vnd(m(v.total))}`, url: "/admin.html#invoice", tag: "hd-" + code, text }, await notifySubject());
-      return send(res, 200, r || { ok: true });
+      // Sao lưu vào lịch: bot Telegram (/homnay, /lich, /don…) đọc cả lịch này
+      let saved = false;
+      if (/^MG-[A-Z0-9-]{4,30}$/i.test(code) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.dateISO || ""))) {
+        const list = await readJSON(FILES.invoices, []), i = list.findIndex(x => x.code === code);
+        const entry = { code, manual: true, status: v.paidAll ? "paid" : v.paid ? "deposited" : "confirmed", date: v.dateISO, time: t(v.time, 60) || "—", evening: false,
+          customer: { name, phone: t(v.phone, 30), instagram: t(v.ig, 40).replace(/^@/, "") }, serviceName: t(v.pkg, 80) || "—", photographerName: t(v.ph, 60) || "—", staffName: t(v.staff, 60),
+          zoneName: t(v.place, 120), address: "", lines: (Array.isArray(v.items) ? v.items : []).slice(0, 30).map(it => [`${t(it.n, 80)}${m(it.q) > 1 ? " × " + m(it.q) : ""}`, m(it.sum)]),
+          total: m(v.total), deposit: m(v.dep), adminNote: t(v.note, 300), by: t(s.user, 40), createdAt: i >= 0 ? list[i].createdAt : new Date().toISOString(), updatedAt: new Date().toISOString() };
+        if (i >= 0) list[i] = entry; else list.push(entry);
+        await writeJSON(FILES.invoices, list); saved = true;
+      } else if (/^MG-/i.test(code)) { // bỏ ngày chụp → gỡ khỏi lịch
+        const list = await readJSON(FILES.invoices, []); if (list.some(x => x.code === code)) await writeJSON(FILES.invoices, list.filter(x => x.code !== code));
+      }
+      if (b.send === false) return send(res, 200, { ok: true, saved });
+      let photo = null; const mImg = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ""));
+      if (mImg) { photo = Buffer.from(mImg[2], "base64"); if (photo.length > 4_500_000) photo = null; }
+      const r = await notifier.send({ title: `${b.kind === "update" ? "Cập nhật hoá đơn" : "Hoá đơn mới"} ${code}`, body: `${name} · ${vnd(m(v.total))}`, url: "/admin.html#invoice", tag: "hd-" + code, text, photo }, await notifySubject());
+      return send(res, 200, { ...(r || {}), ok: true, saved });
+    }
+    if (b.action === "invoice-delete") { // xoá hồ sơ trong app → gỡ khỏi lịch bot
+      const code = clean(String(b.code || ""), 40), list = await readJSON(FILES.invoices, []);
+      if (list.some(x => x.code === code)) await writeJSON(FILES.invoices, list.filter(x => x.code !== code));
+      return send(res, 200, { ok: true });
     }
     if (b.action === "unsubscribe") { await notifier.unsubscribe(String(b.id || "")); return send(res, 200, await notifier.status()); }
     if (b.action === "test") {

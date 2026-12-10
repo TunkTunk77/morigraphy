@@ -35,11 +35,26 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
     if (!j.ok) throw new Error(j.description || `Telegram lỗi ${r.status}`);
     return j.result;
   };
-  async function telegramSend(cfg, text) {
+  // Gửi ảnh (Buffer JPEG/PNG) bằng multipart
+  const tgPhoto = async (token, chat_id, photo, caption, ms = 30000) => {
+    const fd = new FormData(); fd.append("chat_id", String(chat_id)); if (caption) fd.append("caption", caption);
+    fd.append("photo", new Blob([photo], { type: photo[0] === 0x89 ? "image/png" : "image/jpeg" }), photo[0] === 0x89 ? "hoa-don.png" : "hoa-don.jpg");
+    const r = await fetch(`${TG_API}/bot${token}/sendPhoto`, { method: "POST", body: fd, signal: AbortSignal.timeout(ms) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) throw new Error(j.description || `Telegram lỗi ${r.status}`);
+    return j.result;
+  };
+  async function telegramSend(cfg, text, photo) {
     const { token, chatIds } = cfg.telegram;
     if (!token || !chatIds.length) return 0;
     let sent = 0;
-    for (const chat_id of chatIds) { try { await tgCall(token, "sendMessage", { chat_id, text, disable_web_page_preview: true }); sent++; } catch (e) { console.error("• Telegram:", e.message); } }
+    for (const chat_id of chatIds) { try {
+      if (photo) { // ảnh hoá đơn: chú thích tối đa 1024 ký tự, dài hơn thì gửi chữ riêng
+        const short = text.length <= 1024;
+        await tgPhoto(token, chat_id, photo, short ? text : text.split("\n")[0]);
+        if (!short) await tgCall(token, "sendMessage", { chat_id, text, disable_web_page_preview: true });
+      } else await tgCall(token, "sendMessage", { chat_id, text, disable_web_page_preview: true });
+      sent++; } catch (e) { console.error("• Telegram:", e.message); } }
     return sent;
   }
   /* ---------- Bot trả lời lệnh (xem lịch trong Telegram) ----------
@@ -136,7 +151,7 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
   return {
     // Gửi tới mọi kênh đã bật; không bao giờ ném lỗi (đặt lịch không được hỏng vì thông báo)
     async send(msg, subject = "mailto:admin@example.com") {
-      try { const cfg = await load(); const [tg, push] = await Promise.all([telegramSend(cfg, msg.text || `${msg.title}\n${msg.body}`), pushSend(cfg, msg, subject)]); return { telegram: tg, push }; }
+      try { const cfg = await load(); const [tg, push] = await Promise.all([telegramSend(cfg, msg.text || `${msg.title}\n${msg.body}`, msg.photo), pushSend(cfg, msg, subject)]); return { telegram: tg, push }; }
       catch (e) { console.error("• Thông báo lỗi:", e.message); return { telegram: 0, push: 0 }; }
     },
     async status() {
