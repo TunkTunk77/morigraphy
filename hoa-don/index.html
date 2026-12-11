@@ -263,9 +263,32 @@ textarea{resize:vertical;min-height:62px}
   $("#bAddItem").onclick = () => { inv.items.push({ n: "", q: 1, p: "" }); fill(); form.querySelector(`#items .item:last-child input`).focus(); };
   $("#bAddInfo").onclick = () => { inv.extra.push({ k: "", v: "" }); fill(); form.querySelector(`#extraRows .inforow:last-child input`).focus(); };
   $("#bNew").onclick = () => { inv = blank(); fill(); schedule(); toast("Hồ sơ mới"); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  // Tóm tắt hồ sơ: gửi về server / bot, và nhúng vào file PNG tải về
+  const invSummary = () => { const c = calc(); return { code: inv.code, name: inv.name, phone: inv.phone, ig: inv.ig, pkg: inv.pkg, ph: inv.ph, staff: inv.staff, date: dmy(inv.date), dateISO: inv.date || "", time: inv.time, place: inv.place,
+      items: c.rows.map(r => ({ n: r.n, q: r.q, sum: r.sum })), disc: c.disc, total: c.total, dep: c.dep, rest: c.rest, paid: !!inv.paid, paidAll: !!inv.paidAll, note: inv.note }; };
+  // Nhúng dữ liệu hồ sơ vào file PNG (khối tEXt "mg-invoice") → gửi file này cho bot Telegram dạng File là bot tự lưu lịch
+  const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = bytes => { let c = 0xFFFFFFFF; for (const b of bytes) c = CRC_T[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  async function pngWithData(obj) {
+    const png = new Uint8Array(await (await new Promise(r => lastCanvas.toBlob(r, "image/png"))).arrayBuffer());
+    const json = new TextEncoder().encode(JSON.stringify({ v: 1, ...obj })); let bin = ""; for (const b of json) bin += String.fromCharCode(b);
+    const body = new TextEncoder().encode("mg-invoice\0" + btoa(bin)), typed = new Uint8Array(4 + body.length);
+    typed.set([0x74, 0x45, 0x58, 0x74]); typed.set(body, 4); // "tEXt"
+    const chunk = new Uint8Array(12 + body.length), dv = new DataView(chunk.buffer);
+    dv.setUint32(0, body.length); chunk.set(typed, 4); dv.setUint32(8 + body.length, crc32(typed));
+    const iend = png.length - 12, out = new Uint8Array(png.length + chunk.length); // chèn ngay trước khối IEND
+    out.set(png.subarray(0, iend)); out.set(chunk, iend); out.set(png.subarray(iend), iend + chunk.length);
+    return new Blob([out], { type: "image/png" });
+  }
+  $("#bDown").addEventListener("click", async e => {
+    if (!lastCanvas) return; e.preventDefault();
+    try { clearTimeout(timer); await draw(); const url = URL.createObjectURL(await pngWithData(invSummary()));
+      const a = document.createElement("a"); a.href = url; a.download = $("#bDown").download; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast("Đã tải hoá đơn · gửi file này cho bot dạng File để tự lưu lịch");
+    } catch (err) { location.href = $("#bDown").href; } });
+
   $("#bSave").onclick = async () => { const i = store.list.findIndex(x => x.id === inv.id);
-    const c = calc(), sum = { code: inv.code, name: inv.name, phone: inv.phone, ig: inv.ig, pkg: inv.pkg, ph: inv.ph, staff: inv.staff, date: dmy(inv.date), dateISO: inv.date || "", time: inv.time, place: inv.place,
-      items: c.rows.map(r => ({ n: r.n, q: r.q, sum: r.sum })), disc: c.disc, total: c.total, dep: c.dep, rest: c.rest, paid: !!inv.paid, paidAll: !!inv.paidAll, note: inv.note };
+    const sum = invSummary();
     const sig = JSON.stringify(sum), kind = inv._notified ? "update" : "new", changed = inv._notified !== sig;
     const save = () => { const copy = JSON.parse(JSON.stringify(inv)); copy.savedAt = Date.now(); const j = store.list.findIndex(x => x.id === inv.id);
       if (j >= 0) store.list[j] = copy; else store.list.unshift(copy); persist(); renderSaved(); };

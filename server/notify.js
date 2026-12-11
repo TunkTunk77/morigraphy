@@ -65,7 +65,15 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
     { command: "moi", description: "Đơn mới chưa xác nhận" }, { command: "don", description: "Xem chi tiết 1 đơn: /don MG-261129-ABCD" },
     { command: "help", description: "Danh sách lệnh" },
   ];
-  const bot = { token: null, username: "", offset: 0, running: false, seen: new Map(), handler: null };
+  const bot = { token: null, username: "", offset: 0, running: false, seen: new Map(), handler: null, fileHandler: null };
+  // Tải file người dùng gửi cho bot (tối đa 10MB)
+  async function tgDownload(token, file_id) {
+    const f = await tgCall(token, "getFile", { file_id });
+    if (!f.file_path || (f.file_size || 0) > 10_000_000) throw new Error("File quá lớn");
+    const r = await fetch(`${TG_API}/file/bot${token}/${f.file_path}`, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error(`Không tải được file (${r.status})`);
+    return Buffer.from(await r.arrayBuffer());
+  }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const splitMsg = t => { const out = []; let cur = ""; for (const line of String(t).split("\n")) { if ((cur + "\n" + line).length > 3900) { out.push(cur); cur = line; } else cur = cur ? cur + "\n" + line : line; } if (cur) out.push(cur); return out; };
   async function pollLoop() {
@@ -85,8 +93,14 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
           bot.offset = u.update_id + 1;
           const m = u.message, c = (m || u.my_chat_member || {}).chat; if (!c) continue;
           bot.seen.set(String(c.id), { id: String(c.id), name: c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || String(c.id), type: c.type });
-          if (!m || !m.text) continue;
-          let reply; try { reply = await bot.handler(m.text, cfg.telegram.chatIds.includes(String(c.id)), String(c.id)); } catch (e) { reply = "Có lỗi khi đọc lịch: " + e.message; }
+          if (!m) continue;
+          const allowed = cfg.telegram.chatIds.includes(String(c.id));
+          let reply;
+          if (m.photo || m.document) { // ảnh / file hoá đơn → tự lưu lịch
+            if (!bot.fileHandler) continue;
+            try { reply = await bot.fileHandler(m, allowed, String(c.id), id => tgDownload(token, id)); } catch (e) { reply = "Có lỗi khi đọc ảnh hoá đơn: " + e.message; }
+          } else if (!m.text) continue;
+          else try { reply = await bot.handler(m.text, allowed, String(c.id)); } catch (e) { reply = "Có lỗi khi đọc lịch: " + e.message; }
           if (reply) for (const part of splitMsg(reply)) await tgCall(token, "sendMessage", { chat_id: c.id, text: part, disable_web_page_preview: true }).catch(e => console.error("• Telegram bot:", e.message));
         }
       } catch (e) {
@@ -162,7 +176,7 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
       return update(cfg => { cfg.telegram = { token, chatIds }; });
     },
     telegramChats,
-    startBot(handler) { bot.handler = handler; pollLoop(); },
+    startBot(handler, fileHandler) { bot.handler = handler; bot.fileHandler = fileHandler || null; pollLoop(); },
     subscribe(sub, name) {
       return update(cfg => {
         const existing = cfg.push.subs.find(s => s.endpoint === sub.endpoint);
