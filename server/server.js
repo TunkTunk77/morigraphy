@@ -23,6 +23,7 @@ const FILES = {
   payhook: path.join(DATA_DIR, "payhook.json"), // khóa bí mật webhook SePay (không công khai)
   blocks: path.join(DATA_DIR, "blocks.json"),   // ngày bận admin tích tay cho từng thám tử
   notify: path.join(DATA_DIR, "notify.json"),   // Telegram + đăng ký thông báo điện thoại (bí mật)
+  reminders: path.join(DATA_DIR, "reminders.json"), // các lần đã nhắc lịch (không nhắc trùng khi khởi động lại)
   invoices: path.join(DATA_DIR, "invoices.json"), // lịch từ hoá đơn admin tự làm (bot Telegram đọc cùng đơn đặt lịch)
 };
 const PORT = Number(process.env.PORT || 5173);
@@ -464,6 +465,46 @@ async function botReply(text, allowed, chatId) {
     }
     default: return "Mình chưa hiểu lệnh này.\n\n" + BOT_HELP;
   }
+}
+
+/* Nhắc lịch chụp tự động (Telegram + thông báo điện thoại), giờ Việt Nam:
+   • 20:00 hôm trước: "Ngày mai chụp"   • 06:30 ngày chụp: "Hôm nay chụp"
+   Mỗi đơn mỗi mốc chỉ nhắc 1 lần (ghi vào data/reminders.json). Server tắt lúc đến giờ → bật lại vẫn nhắc bù. */
+const REMIND_STAGES = [
+  { id: "d1", day: 1, at: 20 * 60, head: "⏰ NHẮC LỊCH · NGÀY MAI CHỤP" },
+  { id: "d0", day: 0, at: 6 * 60 + 30, head: "📸 NHẮC LỊCH · HÔM NAY CHỤP" },
+];
+let remindBusy = false, remindRetryAt = 0;
+async function remindTick() {
+  if (remindBusy || Date.now() < remindRetryAt) return; remindBusy = true;
+  try {
+    const vn = new Date(Date.now() + 7 * 3600000), mins = vn.getUTCHours() * 60 + vn.getUTCMinutes();
+    const due = REMIND_STAGES.filter(st => mins >= st.at);
+    if (!due.length) return;
+    const all = (await allSchedule()).filter(b => b.status !== "done");
+    const sent = await readJSON(FILES.reminders, {}); let changed = false, failed = false;
+    for (const st of due) {
+      const day = vnKey(st.day);
+      for (const b of all.filter(x => x.date === day).sort((a, c) => (SHIFT_ORDER[a.time] ?? 9) - (SHIFT_ORDER[c.time] ?? 9))) {
+        const key = `${b.code}|${st.id}|${b.date}`; if (sent[key]) continue;
+        const paid = (b.payments || []).reduce((t, x) => t + (Number(x.amount) || 0), 0);
+        const money = b.paidAll ? "Đã thanh toán đủ" : `Tổng ${vnd(b.total)}${paid || b.status === "deposited" ? ` · đã cọc ${vnd(paid || b.deposit)} · còn ${vnd(Math.max(0, b.total - (paid || b.deposit)))}` : ` · CHƯA CỌC (${vnd(b.deposit)})`}`;
+        const text = [st.head, `${dayTitle(b.date)} · ${shiftVN(b)}`,
+          `Khách: ${b.customer.name}${b.customer.phone ? " · " + b.customer.phone : ""}${b.customer.instagram ? " · IG @" + b.customer.instagram : ""}`,
+          `Gói: ${b.serviceName}`, `Thám tử: ${b.photographerName}${b.staffName ? " · Staff: " + b.staffName : ""}`, `📍 ${placeOf(b)}`,
+          money, `${b.code}${b.manual ? " 🧾" : ""} · ${STATUS_VN[b.status] || b.status}`,
+          b.customer.note ? `Ghi chú khách: ${b.customer.note}` : "", b.invoiceNote ? `Ghi chú hoá đơn: ${b.invoiceNote}` : "", b.adminNote ? `Ghi chú nội bộ: ${b.adminNote}` : ""].filter(Boolean).join("\n");
+        const r = await notifier.send({ title: `${st.day ? "Mai chụp" : "Hôm nay chụp"} · ${b.customer.name}`, body: `${shiftVN(b)} · ${placeOf(b)}`, url: "/admin.html#bookings", tag: "nhac-" + b.code + st.id, text }, await notifySubject());
+        if (r && (r.telegram || r.push)) { sent[key] = new Date().toISOString(); changed = true; } else failed = true;
+      }
+    }
+    if (changed) { // dọn mốc đã quá 7 ngày
+      const old = vnKey(-7); for (const k of Object.keys(sent)) if ((k.split("|")[2] || "") < old) delete sent[k];
+      await writeJSON(FILES.reminders, sent);
+    }
+    if (failed) remindRetryAt = Date.now() + 10 * 60000; // chưa gửi được (bot chưa cài / lỗi mạng) → thử lại sau 10 phút
+  } catch (e) { console.error("• Nhắc lịch:", e.message); }
+  finally { remindBusy = false; }
 }
 
 function notifyDeposit(bk, amount) {
@@ -1064,6 +1105,7 @@ async function main() {
     }
   }).listen(PORT, HOST, () => console.log(`MoriGraphy đang chạy: http://localhost:${PORT}  ·  Admin: http://localhost:${PORT}/admin.html`));
     notifier.startBot(botReply); // bot Telegram trả lời lệnh xem lịch (nếu đã nhập mã bot)
+    setTimeout(remindTick, 15000); setInterval(remindTick, 60000); // nhắc lịch chụp tự động
   setInterval(() => { const now = Date.now(); for (const [t, s] of sessions) if (s.expires < now) sessions.delete(t); }, 600000).unref();
   // Dừng êm (Docker/systemd gửi SIGTERM): ngừng nhận request, chờ ghi file xong rồi thoát
   const shutdown = sig => {
