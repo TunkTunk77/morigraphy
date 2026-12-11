@@ -425,7 +425,7 @@ const WEEKDAY_VN = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", 
 const vnKey = (offsetDays = 0) => { const d = new Date(Date.now() + 7 * 3600000 + offsetDays * 86400000); return d.toISOString().slice(0, 10); };
 const dayTitle = k => { const d = new Date(k + "T00:00:00Z"); return `📅 ${WEEKDAY_VN[d.getUTCDay()]}, ${dmy(k)}`; };
 const SHIFT_ORDER = { morning: 0, full: 1, afternoon: 2 };
-const bookingLine = b => `• ${shiftVN(b)} · ${b.customer.name} ${b.customer.phone}\n   ${b.serviceName} · ${b.photographerName}${b.staffName ? " + " + b.staffName : ""}\n   📍 ${placeOf(b)}\n   ${b.code}${b.manual ? " 🧾" : ""} · ${STATUS_VN[b.status] || b.status} · Tổng ${vnd(b.total)}${["deposited", "done", "paid"].includes(b.status) ? "" : " · Cọc " + vnd(b.deposit)}`;
+const bookingLine = b => `• ${shiftVN(b)} · ${b.customer.name} ${b.customer.phone}\n   ${b.serviceName} · ${b.photographerName}${b.staffName ? " + " + b.staffName : ""}\n   📍 ${placeOf(b)}\n   ${b.code}${b.manual ? " 🧾" : ""} · ${b.paidAll ? "Đã thanh toán đủ" : STATUS_VN[b.status] || b.status} · Tổng ${vnd(b.total)}${["deposited", "done", "paid"].includes(b.status) ? "" : " · Cọc " + vnd(b.deposit)}`;
 function listByDay(list, empty) {
   if (!list.length) return empty;
   const by = {}; for (const b of list) (by[b.date] ||= []).push(b);
@@ -460,7 +460,7 @@ async function botReply(text, allowed, chatId) {
       return [`📄 ${b.code} · ${STATUS_VN[b.status] || b.status}`, `Khách: ${b.customer.name} · ${b.customer.phone}${b.customer.instagram ? " · IG @" + b.customer.instagram : ""}${b.customer.email ? " · " + b.customer.email : ""}`,
         `Ngày: ${dayTitle(b.date).slice(3)} · ${shiftVN(b)}`, `Gói: ${b.serviceName}`, `Thám tử: ${b.photographerName}${b.staffName ? " · Staff: " + b.staffName : ""}`,
         `Nơi chụp: ${placeOf(b)}`, ...(b.lines || []).map(([k, v]) => `  ${k}: ${vnd(v)}`), `Tổng: ${vnd(b.total)} · Cọc: ${vnd(b.deposit)}${paid ? ` · Đã nhận: ${vnd(paid)}` : ""}`,
-        b.customer.note ? `Ghi chú khách: ${b.customer.note}` : "", b.adminNote ? `Ghi chú nội bộ: ${b.adminNote}` : ""].filter(Boolean).join("\n");
+        b.customer.note ? `Ghi chú khách: ${b.customer.note}` : "", b.invoiceNote ? `Ghi chú hoá đơn: ${b.invoiceNote}` : "", b.adminNote ? `Ghi chú nội bộ: ${b.adminNote}` : ""].filter(Boolean).join("\n");
     }
     default: return "Mình chưa hiểu lệnh này.\n\n" + BOT_HELP;
   }
@@ -872,13 +872,23 @@ async function adminApi(req, res, p, method) {
     await fsp.writeFile(path.join(UPLOAD_DIR, name), buf);
     return send(res, 201, { src: "/uploads/" + name });
   }
-  if (p === "/api/admin/bookings" && method === "GET") return send(res, 200, (await readJSON(FILES.bookings, [])).slice().reverse());
+  if (p === "/api/admin/bookings" && method === "GET") { // gộp đơn khách đặt + đơn admin tự làm (hoá đơn), mới nhất lên trên
+    const web = (await readJSON(FILES.bookings, [])).slice().reverse(), own = await readJSON(FILES.invoices, []);
+    return send(res, 200, own.length ? [...web, ...own].sort((a, c) => String(c.createdAt || "").localeCompare(String(a.createdAt || ""))) : web);
+  }
   const bm = /^\/api\/admin\/bookings\/(MG-[A-Z0-9-]{4,20})$/.exec(p);
   if (bm && method === "PATCH") {
     const b = await readBody(req, 5000);
     return withBookingLock(async () => {
       const all = await readJSON(FILES.bookings, []);
-      const bk = all.find(x => x.code === bm[1]); if (!bk) return send(res, 404, { error: "Không tìm thấy đơn" });
+      const bk = all.find(x => x.code === bm[1]);
+      if (!bk) { // đơn tự làm từ app hoá đơn: chỉ đổi trạng thái + ghi chú nội bộ
+        const own = await readJSON(FILES.invoices, []), ib = own.find(x => x.code === bm[1]); if (!ib) return send(res, 404, { error: "Không tìm thấy đơn" });
+        if (b.status !== undefined) { if (!BOOKING_STATUSES.includes(b.status)) throw new Invalid("Trạng thái không hợp lệ"); ib.status = b.status; ib.statusByAdmin = true; }
+        if (b.adminNote !== undefined) ib.adminNote = clean(String(b.adminNote), 1000);
+        ib.updatedAt = new Date().toISOString(); await writeJSON(FILES.invoices, own);
+        return send(res, 200, ib);
+      }
       if (b.status !== undefined) { if (!BOOKING_STATUSES.includes(b.status)) throw new Invalid("Trạng thái không hợp lệ"); bk.status = b.status; if (b.status === "deposited" && !bk.depositedAt) bk.depositedAt = new Date().toISOString(); }
       if (b.adminNote !== undefined) bk.adminNote = clean(String(b.adminNote), 1000);
       if (b.reviewHidden !== undefined || b.reviewReply !== undefined) {
@@ -956,10 +966,11 @@ async function adminApi(req, res, p, method) {
       let saved = false;
       if (/^MG-[A-Z0-9-]{4,30}$/i.test(code) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.dateISO || ""))) {
         const list = await readJSON(FILES.invoices, []), i = list.findIndex(x => x.code === code);
-        const entry = { code, manual: true, status: v.paidAll ? "paid" : v.paid ? "deposited" : "confirmed", date: v.dateISO, time: t(v.time, 60) || "—", evening: false,
+        const old = i >= 0 ? list[i] : null, auto = v.paid || v.paidAll ? "deposited" : "new";
+        const entry = { code, manual: true, status: old && old.statusByAdmin && !(auto === "deposited" && old.status === "new") ? old.status : auto, statusByAdmin: !!(old && old.statusByAdmin), paidAll: !!v.paidAll, date: v.dateISO, time: t(v.time, 60) || "—", evening: false,
           customer: { name, phone: t(v.phone, 30), instagram: t(v.ig, 40).replace(/^@/, "") }, serviceName: t(v.pkg, 80) || "—", photographerName: t(v.ph, 60) || "—", staffName: t(v.staff, 60),
           zoneName: t(v.place, 120), address: "", lines: (Array.isArray(v.items) ? v.items : []).slice(0, 30).map(it => [`${t(it.n, 80)}${m(it.q) > 1 ? " × " + m(it.q) : ""}`, m(it.sum)]),
-          total: m(v.total), deposit: m(v.dep), adminNote: t(v.note, 300), by: t(s.user, 40), createdAt: i >= 0 ? list[i].createdAt : new Date().toISOString(), updatedAt: new Date().toISOString() };
+          total: m(v.total), deposit: m(v.dep), invoiceNote: t(v.note, 300), adminNote: old ? old.adminNote || "" : "", by: t(s.user, 40), createdAt: i >= 0 ? list[i].createdAt : new Date().toISOString(), updatedAt: new Date().toISOString() };
         if (i >= 0) list[i] = entry; else list.push(entry);
         await writeJSON(FILES.invoices, list); saved = true;
       } else if (/^MG-/i.test(code)) { // bỏ ngày chụp → gỡ khỏi lịch

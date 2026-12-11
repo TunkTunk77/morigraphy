@@ -99,6 +99,10 @@
     await loadBookings(false);
     go(location.hash.slice(1) || "bookings");
   }
+  window.addEventListener("message", async e => {
+    if (e.origin !== location.origin || !e.data || e.data.type !== "mg-invoice-saved") return;
+    await loadBookings(); toast(`🧾 Đơn tự làm ${e.data.code} ${e.data.removed ? "đã gỡ khỏi" : "đã cập nhật vào"} mục Đơn đặt lịch`);
+  });
   async function loadBookings(render = true) { try { bookings = await api("/api/admin/bookings"); } catch (e) { toast(e.message); } renderNav(); if (render && section === "bookings") renderSection(); }
 
   function setDirty(v) { dirty = v; $("#savebar").hidden = !v; }
@@ -452,12 +456,13 @@
       </div>
       <div class="bk-list">${list.map(b => `
         <article class="bk">
-          <div><span class="code">${esc(b.code)}</span> <span class="status st-${b.status}">${STATUS[b.status]}</span>
+          <div><span class="code">${esc(b.code)}</span> <span class="status st-${b.status}">${STATUS[b.status]}</span>${b.manual ? ` <span class="own-tag" title="Admin tự làm trong mục Làm hoá đơn${b.by ? " · " + esc(b.by) : ""}">🧾 Tự làm</span>` : ""}
             <span class="when">${esc(b.date.split("-").reverse().join("/"))} · ${esc(SHIFT_NAMES[b.time] || b.time)}${b.evening ? " + tối" : ""}</span><small>tạo ${new Date(b.createdAt).toLocaleString("vi-VN")}</small></div>
           <div><b>${esc(b.customer.name)}</b> · <a href="tel:${esc(b.customer.phone)}">${esc(b.customer.phone)}</a>${b.customer.instagram ? ` · <a href="https://instagram.com/${encodeURIComponent(b.customer.instagram)}" target="_blank" rel="noopener">IG @${esc(b.customer.instagram)}</a>` : ""}${b.customer.email ? `<small>${esc(b.customer.email)}</small>` : ""}
             <small>${esc(b.serviceName)} · ${esc(b.photographerName)}${b.staffName ? " · Staff: " + esc(b.staffName) : ""}</small>
             <small>${esc(b.zoneName)}${b.address ? " · " + esc(b.address) : ""}${b.nights ? ` · ${b.nights} đêm` : ""}${b.fullDay ? " · khóa trọn ngày" : ""}</small>
             ${b.customer.note ? `<small>Ghi chú khách: “${esc(b.customer.note)}”</small>` : ""}
+            ${b.invoiceNote ? `<small>Ghi chú hoá đơn: “${esc(b.invoiceNote)}”</small>` : ""}${b.paidAll ? `<small class="paid-line">Đã thanh toán đủ</small>` : ""}
             ${b.review ? reviewAdminHTML(b)
               : b.status === "done" && b.viewToken ? `<div class="rv-ask"><button type="button" class="btn btn-primary btn-sm rv-copy" data-copy-text="${esc(location.origin + "/?danhgia=" + encodeURIComponent(b.code) + "&t=" + b.viewToken)}"><span aria-hidden="true">★</span> Sao chép link đánh giá</button><small>Gửi khách qua Zalo / Instagram</small></div>` : ""}</div>
           <div><span class="money">${money(b.total)}${b.needsQuote ? "*" : ""}</span><small>Cọc ${money(b.deposit)}</small>

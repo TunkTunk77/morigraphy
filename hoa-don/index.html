@@ -257,7 +257,7 @@ textarea{resize:vertical;min-height:62px}
     if (t.dataset.load !== undefined) { const f = store.list.find(x => x.id === t.dataset.load); if (f) { inv = JSON.parse(JSON.stringify(f)); fill(); schedule(); toast("Đã mở hồ sơ " + inv.code); } }
     if (t.dataset.rm !== undefined) { const f = store.list.find(x => x.id === t.dataset.rm);
       if (f && confirm(`Xoá hồ sơ ${f.code}${f.name ? " – " + f.name : ""}?`)) { store.list = store.list.filter(x => x.id !== f.id); persist(); renderSaved();
-        fetch("/api/admin/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "invoice-delete", code: f.code }) }).catch(() => {}); } }
+        fetch("/api/admin/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "invoice-delete", code: f.code }) }).then(() => { if (window.parent !== window) window.parent.postMessage({ type: "mg-invoice-saved", code: f.code, removed: true }, location.origin); }).catch(() => {}); } }
   });
   $("#presets").innerHTML = PRESETS.map(([n, p], i) => `<button class="btn sm" data-preset="${i}">${esc(n)} · ${Math.round(p / 1000)}k</button>`).join("");
   $("#bAddItem").onclick = () => { inv.items.push({ n: "", q: 1, p: "" }); fill(); form.querySelector(`#items .item:last-child input`).focus(); };
@@ -281,6 +281,7 @@ textarea{resize:vertical;min-height:62px}
       else { const res = await toSrv({ image: await jpegDataURL() }); sent = true; saved = !!res.saved; } } catch (e) { why = e.message || ""; }
     if (own) { try { saved = !!(await toSrv({ send: false })).saved; } catch (e) { /* mở ngoài admin: không sao lưu lịch được */ } }
     if (sent) { inv._notified = sig; save(); }
+    if (saved && window.parent !== window) window.parent.postMessage({ type: "mg-invoice-saved", code: inv.code }, location.origin); // báo trang admin tải lại mục Đơn đặt lịch
     toast(sent ? `Đã báo về bot · ${inv.code}${saved ? " · đã lưu vào lịch" : inv.date ? "" : " · chưa có ngày chụp nên chưa vào lịch"}` : "Đã lưu, nhưng chưa báo được về bot" + (why ? ": " + why : "")); };
   const jpegBlob = () => new Promise(r => lastCanvas.toBlob(r, "image/jpeg", .9));
   const jpegDataURL = () => lastCanvas.toDataURL("image/jpeg", .9);
