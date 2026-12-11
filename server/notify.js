@@ -67,12 +67,31 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
   ];
   const bot = { token: null, username: "", offset: 0, running: false, seen: new Map(), handler: null, fileHandler: null };
   // Tải file người dùng gửi cho bot (tối đa 10MB)
+  // Lỗi mạng của fetch chỉ ghi "fetch failed": lấy thêm nguyên nhân thật (ECONNRESET, ETIMEDOUT…)
+  const why = e => { const c = e && e.cause; return (e && e.message || String(e)) + (c ? ` (${[c.code, c.message].filter(Boolean).join(": ")})` : ""); };
+  // Tải bằng module https của Node: dự phòng khi fetch lỗi mạng
+  const httpsGet = (url, max) => new Promise((resolve, reject) => {
+    const req = require("https").get(url, { timeout: 30000 }, res => {
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error(`Không tải được file (${res.statusCode})`)); }
+      const ch = []; let n = 0;
+      res.on("data", d => { n += d.length; if (n > max) { req.destroy(); reject(new Error("File quá lớn")); } else ch.push(d); });
+      res.on("end", () => resolve(Buffer.concat(ch))); res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error("Hết thời gian tải file"))); req.on("error", reject);
+  });
   async function tgDownload(token, file_id) {
-    const f = await tgCall(token, "getFile", { file_id });
+    let f, last;
+    for (let i = 0; i < 3 && !f; i++) { try { f = await tgCall(token, "getFile", { file_id }, 20000); } catch (e) { last = e; if (/file is too big/i.test(e.message)) break; await sleep(1500); } }
+    if (!f) throw new Error("Không lấy được file từ Telegram: " + why(last));
     if (!f.file_path || (f.file_size || 0) > 10_000_000) throw new Error("File quá lớn");
-    const r = await fetch(`${TG_API}/file/bot${token}/${f.file_path}`, { signal: AbortSignal.timeout(30000) });
-    if (!r.ok) throw new Error(`Không tải được file (${r.status})`);
-    return Buffer.from(await r.arrayBuffer());
+    const url = `${TG_API}/file/bot${token}/${f.file_path}`;
+    for (let i = 0; i < 3; i++) {
+      try {
+        if (i < 2) { const r = await fetch(url, { signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(`Không tải được file (${r.status})`); return Buffer.from(await r.arrayBuffer()); }
+        return await httpsGet(url, 10_000_000);
+      } catch (e) { last = e; console.error(`• Telegram tải file (lần ${i + 1}):`, why(e)); await sleep(1500); }
+    }
+    throw new Error("Không tải được file từ Telegram: " + why(last));
   }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const splitMsg = t => { const out = []; let cur = ""; for (const line of String(t).split("\n")) { if ((cur + "\n" + line).length > 3900) { out.push(cur); cur = line; } else cur = cur ? cur + "\n" + line : line; } if (cur) out.push(cur); return out; };
@@ -98,7 +117,7 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
           let reply;
           if (m.photo || m.document) { // ảnh / file hoá đơn → tự lưu lịch
             if (!bot.fileHandler) continue;
-            try { reply = await bot.fileHandler(m, allowed, String(c.id), id => tgDownload(token, id)); } catch (e) { reply = "Có lỗi khi đọc ảnh hoá đơn: " + e.message; }
+            try { reply = await bot.fileHandler(m, allowed, String(c.id), id => tgDownload(token, id)); } catch (e) { reply = "Có lỗi khi đọc ảnh hoá đơn: " + why(e) + "\nThử gửi lại file một lần nữa."; console.error("• Telegram ảnh hoá đơn:", why(e)); }
           } else if (!m.text) continue;
           else try { reply = await bot.handler(m.text, allowed, String(c.id)); } catch (e) { reply = "Có lỗi khi đọc lịch: " + e.message; }
           if (reply) for (const part of splitMsg(reply)) await tgCall(token, "sendMessage", { chat_id: c.id, text: part, disable_web_page_preview: true }).catch(e => console.error("• Telegram bot:", e.message));
