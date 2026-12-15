@@ -454,7 +454,9 @@ async function botFile(m, allowed, chatId, download) {
   if (!allowed) return `Chat này chưa được phép lưu lịch.\nChat ID của bạn: ${chatId}\nNhờ admin thêm ID này ở Admin → Thông báo → Telegram.`;
   const doc = m.document, label = [m.caption, doc && doc.file_name].filter(Boolean).join(" ");
   const codeHit = (/MG-?\d{6}-?[A-Z0-9]{4}/i.exec(label) || [])[0];
-  if (doc && (/png$/i.test(doc.mime_type || "") || /\.png$/i.test(doc.file_name || ""))) {
+  const HOW = "Cách gửi: bấm 📎 → Document (Tài liệu) → chọn file PNG tải từ app. Trên máy tính có thể kéo file vào rồi bỏ tick \u201cNén ảnh\u201d.";
+  const isPng = doc && (/png$/i.test(doc.mime_type || "") || /\.png$/i.test(doc.file_name || ""));
+  if (isPng) {
     const v = pngInvoiceData(await download(doc.file_id));
     if (v) {
       if (!v.dateISO) return `🧾 Đọc được hoá đơn ${v.code || ""} nhưng chưa có ngày chụp nên chưa lưu vào lịch. Thêm ngày chụp trong app Làm hoá đơn rồi tải lại file.`;
@@ -468,9 +470,10 @@ async function botFile(m, allowed, chatId, download) {
     const q = codeHit.toUpperCase().replace(/[^A-Z0-9]/g, "");
     const b = (await allSchedule()).find(x => x.code.replace(/-/g, "") === q);
     if (b) return `📌 Hồ sơ ${b.code} đã có trong lịch:\n\n${dayTitle(b.date)}\n${bookingLine(b)}`;
-    return `Chưa thấy hồ sơ ${codeHit.toUpperCase()} trong lịch. Gửi lại hoá đơn dạng File (📎 → File) để bot đọc dữ liệu và lưu.`;
   }
-  return "Ảnh gửi kiểu thường bị Telegram nén nên mất dữ liệu hoá đơn.\nĐể bot tự lưu lịch: tải hoá đơn PNG từ app Làm hoá đơn rồi gửi dạng File (📎 → File, hoặc bỏ tick \u201cNén ảnh\u201d trên máy tính).";
+  if (isPng) return `File này không có dữ liệu hồ sơ${codeHit ? " " + codeHit.toUpperCase() : ""}, thường do tải từ app trước bản cập nhật.\nMở hồ sơ trong app Làm hoá đơn, bấm \u201cTải hoá đơn về máy\u201d để tải lại, rồi gửi file mới cho bot.\n\n${HOW}`;
+  if (doc) return `Bot chỉ đọc được file hoá đơn PNG tải từ app Làm hoá đơn.\n\n${HOW}`;
+  return `Ảnh gửi kiểu thường (Photo) bị Telegram nén nên mất dữ liệu hoá đơn.\n\n${HOW}`;
 }
 async function allSchedule() { return [...await readJSON(FILES.bookings, []), ...await readJSON(FILES.invoices, [])].filter(b => b.status !== "cancelled" && b.date); }
 const WEEKDAY_VN = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
@@ -484,12 +487,78 @@ function listByDay(list, empty) {
   const by = {}; for (const b of list) (by[b.date] ||= []).push(b);
   return Object.keys(by).sort().map(k => dayTitle(k) + "\n" + by[k].sort((a, c) => (SHIFT_ORDER[a.time] ?? 9) - (SHIFT_ORDER[c.time] ?? 9)).map(bookingLine).join("\n")).join("\n\n");
 }
-const BOT_HELP = "Mori Graphy · xem lịch khách đặt\n\n/homnay  lịch hôm nay\n/mai  lịch ngày mai\n/tuan  lịch 7 ngày tới\n/lich  tất cả lịch sắp tới\n/moi  đơn mới chưa xác nhận\n/don MG-261129-ABCD  chi tiết 1 đơn";
+const BOT_HELP = "Mori Graphy · xem lịch khách đặt\n\n/homnay  lịch hôm nay\n/mai  lịch ngày mai\n/tuan  lịch 7 ngày tới\n/lich  tất cả lịch sắp tới\n/ranh 20/12  ai rảnh ngày đó (hoặc /ranh mai, /ranh t7)\n  · hỏi thường cũng được: \u201cngày 20/12 có ai trống không\u201d\n/moi  đơn mới chưa xác nhận\n/don MG-261129-ABCD  chi tiết 1 đơn";
+/* ---------- Ai rảnh ngày nào (thám tử + staff) ----------
+   Bận = đơn khách đặt được giao + ngày admin tích bận (Lịch bận thám tử) + đơn tự làm có ghi tên người đó + ngày nghỉ (không có trong ngày làm). */
+const noAccent = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+// Đọc ngày trong câu: 20/12, 20-12-2026, hôm nay, mai, mốt / ngày kia, thứ 2…7, t7, cn, chủ nhật
+function parseAskDate(text) {
+  const t = noAccent(text), today = vnKey(0), [ty] = today.split("-").map(Number);
+  const m = /(\d{1,2})\s*[\/.-]\s*(\d{1,2})(?:\s*[\/.-]\s*(\d{2,4}))?/.exec(t);
+  if (m) {
+    const d = +m[1], mo = +m[2]; let y = m[3] ? +m[3] : ty; if (y < 100) y += 2000;
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    let k = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    if (!m[3] && k < vnKey(-30)) k = `${y + 1}${k.slice(4)}`; // 05/01 hỏi vào tháng 12 → năm sau
+    const chk = new Date(k + "T00:00:00Z"); if (chk.getUTCDate() !== d) return null;
+    return k;
+  }
+  const w = /(?:\bthu\s*|\bt)([2-7])\b|\b(cn|chu nhat)\b/.exec(t); // thứ trong tuần: lần gần nhất tính từ hôm nay
+  if (w) { const want = w[2] ? 0 : (+w[1] - 1) % 7, now = new Date(today + "T00:00:00Z").getUTCDay(); return vnKey((want - now + 7) % 7); }
+  if (/ngay kia|\bmot\b/.test(t)) return vnKey(2);
+  if (/\bmai\b|ngay mai/.test(t)) return vnKey(1);
+  if (/hom nay|homnay|bay gio|\bgio\b/.test(t)) return today;
+  return null;
+}
+function halvesFromText(t) { // giờ tự gõ của đơn tự làm → buổi
+  const s = noAccent(t);
+  if (/ca ngay|full/.test(s)) return ["morning", "afternoon"];
+  const am = /sang/.test(s), pm = /chieu|toi/.test(s);
+  if (am || pm) return [am && "morning", pm && "afternoon"].filter(Boolean);
+  const h = /(\d{1,2})\s*(?:h|:)/.exec(s); if (h) return [+h[1] < 12 ? "morning" : "afternoon"];
+  return ["morning", "afternoon"];
+}
+async function whoIsFree(date) {
+  const site = await readJSON(FILES.site, {}), bookings = await readJSON(FILES.bookings, []), own = await readJSON(FILES.invoices, []), blocks = await readBlocks();
+  const shifts = site.shifts || DEFAULT_SHIFTS, dow = new Date(date + "T00:00:00Z").getUTCDay();
+  const HALF = { morning: "sáng", afternoon: "chiều" };
+  const hm = h => `${HALF[h]} ${(shifts[h] || {}).start || ""}–${(shifts[h] || {}).end || ""}`;
+  const row = p => {
+    const why = { morning: [], afternoon: [] }, add = (hs, r) => { for (const h of hs) if (!why[h].includes(r)) why[h].push(r); };
+    for (const b of bookings) {
+      if (b.status === "cancelled" || ![b.photographerId, b.staffId].includes(p.id)) continue;
+      if (b.fullDay) { if (date >= b.date && date <= addDaysKey(b.date, b.nights || 0)) add(["morning", "afternoon"], `đơn ${b.code}`); }
+      else if (b.date === date) add(halvesOf(b, shifts), `đơn ${b.code}`);
+    }
+    const bl = (blocks[p.id] || {})[date]; if (bl) add(bl === "day" ? ["morning", "afternoon"] : [bl], "tích bận");
+    const nm = noAccent(p.name);
+    for (const b of own) if (b.status !== "cancelled" && b.date === date && [b.photographerName, b.staffName].some(x => x && noAccent(x).trim() && (noAccent(x).includes(nm) || nm.includes(noAccent(x).trim()))))
+      add(halvesFromText(b.time), `đơn tự làm ${b.code}`);
+    if (Array.isArray(p.workDays) && p.workDays.length && !p.workDays.includes(dow)) return `💤 ${p.name}: nghỉ (không làm ${WEEKDAY_VN[dow]})`;
+    const busy = ["morning", "afternoon"].filter(h => why[h].length);
+    if (!busy.length) return `✅ ${p.name}: rảnh cả ngày`;
+    const detail = busy.map(h => `${HALF[h]}: ${why[h].join(", ")}`).join(" · ");
+    if (busy.length === 2) return `❌ ${p.name}: bận cả ngày (${detail})`;
+    const freeH = busy[0] === "morning" ? "afternoon" : "morning";
+    return `🌓 ${p.name}: rảnh ${hm(freeH)} (bận ${detail})`;
+  };
+  const ph = site.photographers || [], st = site.staff || [];
+  const free = ph.filter(p => row(p).startsWith("✅")).length;
+  return [`🔎 ${dayTitle(date).slice(3)} · ai rảnh?`, "",
+    ph.length ? "Thám tử:\n" + ph.map(row).join("\n") : "Chưa có thám tử nào trong Admin.",
+    st.length ? "\nStaff take care:\n" + st.map(row).join("\n") : "",
+    `\n${free ? `→ ${free}/${ph.length} thám tử rảnh cả ngày.` : "→ Không thám tử nào rảnh cả ngày."} Xem đơn ngày này: /don hoặc /lich`].filter(Boolean).join("\n");
+}
+
 async function botReply(text, allowed, chatId) {
   const words = String(text).trim().split(/\s+/), cmd = (words[0] || "").toLowerCase().replace(/@\w+$/, "").replace(/^\//, "");
   if (!allowed) return `Chat này chưa được phép xem lịch.\nChat ID của bạn: ${chatId}\nNhờ admin thêm ID này ở Admin → Thông báo → Telegram.`;
   const all = await allSchedule();
   const today = vnKey(0);
+  // Hỏi thường: "ngày 20/12 có ai trống không", "mai ai rảnh", "t7 còn ai trống"
+  if (!String(text).trim().startsWith("/") && (/\branh\b/.test(noAccent(text)) || (/\btrong\b/.test(noAccent(text)) && /\bai\b/.test(noAccent(text))))) {
+    return whoIsFree(parseAskDate(text) || today); // không nói ngày → hôm nay
+  }
   const range = (from, to) => all.filter(b => b.date >= from && b.date <= to);
   switch (cmd) {
     case "start": case "help": case "menu": case "trogiup": return BOT_HELP;
@@ -514,6 +583,10 @@ async function botReply(text, allowed, chatId) {
         `Ngày: ${dayTitle(b.date).slice(3)} · ${shiftVN(b)}`, `Gói: ${b.serviceName}`, `Thám tử: ${b.photographerName}${b.staffName ? " · Staff: " + b.staffName : ""}`,
         `Nơi chụp: ${placeOf(b)}`, ...(b.lines || []).map(([k, v]) => `  ${k}: ${vnd(v)}`), `Tổng: ${vnd(b.total)} · Cọc: ${vnd(b.deposit)}${paid ? ` · Đã nhận: ${vnd(paid)}` : ""}`,
         b.customer.note ? `Ghi chú khách: ${b.customer.note}` : "", b.invoiceNote ? `Ghi chú hoá đơn: ${b.invoiceNote}` : "", b.adminNote ? `Ghi chú nội bộ: ${b.adminNote}` : ""].filter(Boolean).join("\n");
+    }
+    case "ranh": case "free": {
+      const d = parseAskDate(words.slice(1).join(" ") || "hôm nay");
+      return d ? whoIsFree(d) : "Chưa hiểu ngày. Ví dụ: /ranh 20/12 · /ranh mai · /ranh t7 · /ranh cn";
     }
     default: return "Mình chưa hiểu lệnh này.\n\n" + BOT_HELP;
   }

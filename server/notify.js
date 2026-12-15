@@ -62,6 +62,7 @@ module.exports = function createNotifier({ file, readJSON, writeJSON }) {
   const COMMANDS = [
     { command: "homnay", description: "Lịch chụp hôm nay" }, { command: "mai", description: "Lịch chụp ngày mai" },
     { command: "tuan", description: "Lịch 7 ngày tới" }, { command: "lich", description: "Tất cả lịch sắp tới" },
+    { command: "ranh", description: "Ai rảnh ngày nào: /ranh 20/12 · /ranh mai · /ranh t7" },
     { command: "moi", description: "Đơn mới chưa xác nhận" }, { command: "don", description: "Xem chi tiết 1 đơn: /don MG-261129-ABCD" },
     { command: "help", description: "Danh sách lệnh" },
   ];

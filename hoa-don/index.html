@@ -284,7 +284,7 @@ textarea{resize:vertical;min-height:62px}
     if (!lastCanvas) return; e.preventDefault();
     try { clearTimeout(timer); await draw(); const url = URL.createObjectURL(await pngWithData(invSummary()));
       const a = document.createElement("a"); a.href = url; a.download = $("#bDown").download; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
-      toast("Đã tải hoá đơn · gửi file này cho bot dạng File để tự lưu lịch");
+      toast("Đã tải hoá đơn · gửi cho bot qua 📎 → Document để tự lưu lịch");
     } catch (err) { location.href = $("#bDown").href; } });
 
   $("#bSave").onclick = async () => { const i = store.list.findIndex(x => x.id === inv.id);
