@@ -181,6 +181,7 @@ textarea{resize:vertical;min-height:62px}
       <a class="btn primary" id="bDown" download>Tải hoá đơn về máy</a>
       <button class="btn ink" id="bSave">Lưu &amp; báo về bot</button>
       <button class="btn" id="bDup">Nhân bản</button>
+      <button class="btn ink" id="bToOrders">Chuyển vào Đơn đặt lịch →</button>
     </div>
     <p class="hint">Trên điện thoại có thể nhấn giữ vào ảnh rồi chọn “Lưu ảnh”.</p>
   </div>
@@ -329,6 +330,17 @@ textarea{resize:vertical;min-height:62px}
     if (sent) inv._notified = sig; if (saved) inv._synced = sig; if (sent || saved) save();
     if (saved) tellAdmin(inv.code); // báo trang admin tải lại mục Đơn đặt lịch
     toast(sent ? `Đã báo về bot · ${inv.code}${saved ? " · đã vào Đơn đặt lịch" : ""}${inv.date ? "" : " · chưa có ngày chụp"}` : (saved ? "Đã vào Đơn đặt lịch" : "Đã lưu") + ", nhưng chưa báo được về bot" + (why ? ": " + why : "")); };
+  // Lưu hồ sơ vào Đơn đặt lịch (không báo bot) rồi mở luôn mục đó ở trang admin, tới đúng đơn
+  if (!onServer) $("#bToOrders").hidden = true, $("#bToOrders").style.display = "none";
+  $("#bToOrders").onclick = async () => { const b = $("#bToOrders"), sum = invSummary(), sig = JSON.stringify(sum);
+    if (!inv.name.trim() && !sum.total) return toast("Hồ sơ còn trống: điền tên khách hoặc khoản tiền trước");
+    b.disabled = true;
+    try { saveLocal();
+      if (inv._synced !== sig) { if (!(await postInvoice(sum, { send: false })).saved) throw new Error("mã hồ sơ không hợp lệ"); inv._synced = sig; saveLocal(); }
+      store.draft = inv; persist();
+      if (inAdmin) tellAdmin(inv.code, { open: true }); else location.href = "/admin.html#bookings";
+    } catch (e) { toast("Chưa chuyển được vào Đơn đặt lịch: " + (e.message || "lỗi mạng")); }
+    b.disabled = false; };
   const jpegBlob = () => new Promise(r => lastCanvas.toBlob(r, "image/jpeg", .9));
   const jpegDataURL = () => lastCanvas.toDataURL("image/jpeg", .9);
   // ---- Bot Telegram riêng cho app hoá đơn ----

@@ -101,7 +101,13 @@
   }
   window.addEventListener("message", async e => {
     if (e.origin !== location.origin || !e.data || e.data.type !== "mg-invoice-saved") return;
-    await loadBookings(); toast(e.data.count > 1 ? `🧾 Đã đưa ${e.data.count} đơn tự làm cũ vào mục Đơn đặt lịch` : `🧾 Đơn tự làm ${e.data.code} ${e.data.removed ? "đã gỡ khỏi" : "đã cập nhật vào"} mục Đơn đặt lịch`);
+    await loadBookings();
+    if (e.data.open) { // nút "Chuyển vào Đơn đặt lịch": mở mục đơn, kéo tới đúng đơn
+      bkFilter = "all"; bkQuery = ""; go("bookings");
+      const el = [...document.querySelectorAll(".bk")].find(x => x.querySelector(".code").textContent === e.data.code);
+      if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("is-hit"); setTimeout(() => el.classList.remove("is-hit"), 2500); }
+    }
+    toast(e.data.count > 1 ? `🧾 Đã đưa ${e.data.count} đơn tự làm cũ vào mục Đơn đặt lịch` : `🧾 Đơn tự làm ${e.data.code} ${e.data.removed ? "đã gỡ khỏi" : "đã cập nhật vào"} mục Đơn đặt lịch`);
   });
   async function loadBookings(render = true) { try { bookings = await api("/api/admin/bookings"); } catch (e) { toast(e.message); } renderNav(); if (render && section === "bookings") renderSection(); }
 
