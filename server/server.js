@@ -421,18 +421,20 @@ const STATUS_VN = { new: "Mới", confirmed: "Đã xác nhận", deposited: "Đ�
 const placeOf = b => [b.zoneName, b.address].filter(Boolean).join(" · ") || "—";
 // Đơn đặt lịch + lịch từ hoá đơn tự làm (bỏ đơn đã hủy)
 // Lưu / cập nhật lịch từ hoá đơn tự làm (app Làm hoá đơn hoặc file hoá đơn gửi cho bot). Không có ngày chụp → gỡ khỏi lịch.
-async function saveInvoiceSchedule(v, by) {
+// Chưa có ngày chụp vẫn lưu (date = "") để hiện trong Đơn đặt lịch; lịch bot và nhắc lịch tự bỏ qua đơn chưa có ngày
+async function saveInvoiceSchedule(v, by, savedAt) {
   const t = (x, n) => clean(String(x ?? ""), n), m = x => Math.max(0, Math.min(1e11, Math.round(Number(x) || 0)));
   const code = t(v.code, 40), name = t(v.name, 80) || "(chưa có tên)";
   if (!/^MG-[A-Z0-9-]{4,30}$/i.test(code)) return false;
   return withBookingLock(async () => {
     const list = await readJSON(FILES.invoices, []), i = list.findIndex(x => x.code === code);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v.dateISO || ""))) { if (i >= 0) await writeJSON(FILES.invoices, list.filter(x => x.code !== code)); return false; }
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(v.dateISO || "")) ? v.dateISO : "";
+    const made = Number(savedAt) > 0 && Number(savedAt) < Date.now() ? new Date(Number(savedAt)) : new Date();
     const old = i >= 0 ? list[i] : null, auto = v.paid || v.paidAll ? "deposited" : "new";
-    const entry = { code, manual: true, status: old && old.statusByAdmin && !(auto === "deposited" && old.status === "new") ? old.status : auto, statusByAdmin: !!(old && old.statusByAdmin), paidAll: !!v.paidAll, date: v.dateISO, time: t(v.time, 60) || "—", evening: false,
+    const entry = { code, manual: true, status: old && old.statusByAdmin && !(auto === "deposited" && old.status === "new") ? old.status : auto, statusByAdmin: !!(old && old.statusByAdmin), paidAll: !!v.paidAll, date, time: t(v.time, 60) || "—", evening: false,
       customer: { name, phone: t(v.phone, 30), instagram: t(v.ig, 40).replace(/^@/, "") }, serviceName: t(v.pkg, 80) || "—", photographerName: t(v.ph, 60) || "—", staffName: t(v.staff, 60),
       zoneName: t(v.place, 120), address: "", lines: (Array.isArray(v.items) ? v.items : []).slice(0, 30).map(it => [`${t(it && it.n, 80)}${m(it && it.q) > 1 ? " × " + m(it.q) : ""}`, m(it && it.sum)]),
-      total: m(v.total), deposit: m(v.dep), invoiceNote: t(v.note, 300), adminNote: old ? old.adminNote || "" : "", by: t(by, 40), createdAt: old ? old.createdAt : new Date().toISOString(), updatedAt: new Date().toISOString() };
+      total: m(v.total), deposit: m(v.dep), invoiceNote: t(v.note, 300), adminNote: old ? old.adminNote || "" : "", by: t(by, 40), createdAt: old ? old.createdAt : made.toISOString(), updatedAt: new Date().toISOString() };
     if (i >= 0) list[i] = entry; else list.push(entry);
     await writeJSON(FILES.invoices, list); return true;
   });
@@ -459,10 +461,10 @@ async function botFile(m, allowed, chatId, download) {
   if (isPng) {
     const v = pngInvoiceData(await download(doc.file_id));
     if (v) {
-      if (!v.dateISO) return `🧾 Đọc được hoá đơn ${v.code || ""} nhưng chưa có ngày chụp nên chưa lưu vào lịch. Thêm ngày chụp trong app Làm hoá đơn rồi tải lại file.`;
       const ok = await saveInvoiceSchedule(v, "Telegram");
       if (!ok) return "Hoá đơn này thiếu mã hồ sơ MG-… nên chưa lưu được.";
       const b = (await readJSON(FILES.invoices, [])).find(x => x.code === clean(String(v.code), 40));
+      if (!b.date) return `🧾 Đã lưu hoá đơn ${b.code} vào Admin → Đơn đặt lịch, nhưng chưa có ngày chụp nên chưa vào lịch. Thêm ngày chụp trong app Làm hoá đơn rồi lưu lại.`;
       return `✅ Đã lưu lịch từ file hoá đơn\n\n${dayTitle(b.date)}\n${bookingLine(b)}\n\nXem lại: /don ${b.code} · cũng đã hiện trong Admin → Đơn đặt lịch.`;
     }
   }
@@ -580,7 +582,7 @@ async function botReply(text, allowed, chatId) {
       if (!b) return `Không tìm thấy đơn ${words[1]}.`;
       const paid = (b.payments || []).reduce((s, p) => s + p.amount, 0);
       return [`📄 ${b.code} · ${STATUS_VN[b.status] || b.status}`, `Khách: ${b.customer.name} · ${b.customer.phone}${b.customer.instagram ? " · IG @" + b.customer.instagram : ""}${b.customer.email ? " · " + b.customer.email : ""}`,
-        `Ngày: ${dayTitle(b.date).slice(3)} · ${shiftVN(b)}`, `Gói: ${b.serviceName}`, `Thám tử: ${b.photographerName}${b.staffName ? " · Staff: " + b.staffName : ""}`,
+        `Ngày: ${b.date ? dayTitle(b.date).slice(3) : "chưa có"} · ${shiftVN(b)}`, `Gói: ${b.serviceName}`, `Thám tử: ${b.photographerName}${b.staffName ? " · Staff: " + b.staffName : ""}`,
         `Nơi chụp: ${placeOf(b)}`, ...(b.lines || []).map(([k, v]) => `  ${k}: ${vnd(v)}`), `Tổng: ${vnd(b.total)} · Cọc: ${vnd(b.deposit)}${paid ? ` · Đã nhận: ${vnd(paid)}` : ""}`,
         b.customer.note ? `Ghi chú khách: ${b.customer.note}` : "", b.invoiceNote ? `Ghi chú hoá đơn: ${b.invoiceNote}` : "", b.adminNote ? `Ghi chú nội bộ: ${b.adminNote}` : ""].filter(Boolean).join("\n");
     }
@@ -1129,7 +1131,8 @@ async function adminApi(req, res, p, method) {
         `Người làm: ${t(s.user, 40)}`,
       ].filter(Boolean).join("\n");
       // Sao lưu vào lịch: bot Telegram (/homnay, /lich, /don…) đọc cả lịch này
-      const saved = await saveInvoiceSchedule(v, s.user);
+      if (b.onlyNew && (await readJSON(FILES.invoices, [])).some(x => x.code === code)) return send(res, 200, { ok: true, saved: false, exists: true }); // đồng bộ hồ sơ cũ: không ghi đè
+      const saved = await saveInvoiceSchedule(v, s.user, b.savedAt);
       if (b.send === false) return send(res, 200, { ok: true, saved });
       let photo = null; const mImg = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.image || ""));
       if (mImg) { photo = Buffer.from(mImg[2], "base64"); if (photo.length > 4_500_000) photo = null; }

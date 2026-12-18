@@ -101,7 +101,7 @@
   }
   window.addEventListener("message", async e => {
     if (e.origin !== location.origin || !e.data || e.data.type !== "mg-invoice-saved") return;
-    await loadBookings(); toast(`🧾 Đơn tự làm ${e.data.code} ${e.data.removed ? "đã gỡ khỏi" : "đã cập nhật vào"} mục Đơn đặt lịch`);
+    await loadBookings(); toast(e.data.count > 1 ? `🧾 Đã đưa ${e.data.count} đơn tự làm cũ vào mục Đơn đặt lịch` : `🧾 Đơn tự làm ${e.data.code} ${e.data.removed ? "đã gỡ khỏi" : "đã cập nhật vào"} mục Đơn đặt lịch`);
   });
   async function loadBookings(render = true) { try { bookings = await api("/api/admin/bookings"); } catch (e) { toast(e.message); } renderNav(); if (render && section === "bookings") renderSection(); }
 
@@ -239,7 +239,7 @@
   }
 
   function renderInvoiceTool(c) {
-    c.innerHTML = `<div class="page-head"><div><h1>Làm hoá đơn</h1><p>Tự làm hoá đơn hồ sơ theo concept, tải ảnh PNG gửi khách. Hồ sơ lưu trên trình duyệt của máy này, không đụng vào đơn đặt lịch.</p></div>
+    c.innerHTML = `<div class="page-head"><div><h1>Làm hoá đơn</h1><p>Tự làm hoá đơn hồ sơ theo concept, tải ảnh PNG gửi khách. Bấm Lưu hoặc Tải về là đơn tự vào mục Đơn đặt lịch.</p></div>
       <a class="btn btn-sm" href="/admin/hoa-don" target="_blank" rel="noopener">Mở tab riêng ↗</a></div>
       <iframe class="invoice-frame" src="/admin/hoa-don" title="Làm hoá đơn"></iframe>`;
     fitInvoiceFrame();
@@ -457,7 +457,7 @@
       <div class="bk-list">${list.map(b => `
         <article class="bk">
           <div><span class="code">${esc(b.code)}</span> <span class="status st-${b.status}">${STATUS[b.status]}</span>${b.manual ? ` <span class="own-tag" title="Admin tự làm trong mục Làm hoá đơn${b.by ? " · " + esc(b.by) : ""}">🧾 Tự làm</span>` : ""}
-            <span class="when">${esc(b.date.split("-").reverse().join("/"))} · ${esc(SHIFT_NAMES[b.time] || b.time)}${b.evening ? " + tối" : ""}</span><small>tạo ${new Date(b.createdAt).toLocaleString("vi-VN")}</small></div>
+            <span class="when">${b.date ? esc(b.date.split("-").reverse().join("/")) : "Chưa có ngày chụp"} · ${esc(SHIFT_NAMES[b.time] || b.time)}${b.evening ? " + tối" : ""}</span><small>tạo ${new Date(b.createdAt).toLocaleString("vi-VN")}</small></div>
           <div><b>${esc(b.customer.name)}</b> · <a href="tel:${esc(b.customer.phone)}">${esc(b.customer.phone)}</a>${b.customer.instagram ? ` · <a href="https://instagram.com/${encodeURIComponent(b.customer.instagram)}" target="_blank" rel="noopener">IG @${esc(b.customer.instagram)}</a>` : ""}${b.customer.email ? `<small>${esc(b.customer.email)}</small>` : ""}
             <small>${esc(b.serviceName)} · ${esc(b.photographerName)}${b.staffName ? " · Staff: " + esc(b.staffName) : ""}</small>
             <small>${esc(b.zoneName)}${b.address ? " · " + esc(b.address) : ""}${b.nights ? ` · ${b.nights} đêm` : ""}${b.fullDay ? " · khóa trọn ngày" : ""}</small>

@@ -280,32 +280,55 @@ textarea{resize:vertical;min-height:62px}
     out.set(png.subarray(0, iend)); out.set(chunk, iend); out.set(png.subarray(iend), iend + chunk.length);
     return new Blob([out], { type: "image/png" });
   }
+  // ---- Đưa hồ sơ vào Admin → Đơn đặt lịch (+ lịch bot). _synced = bản đã lên server ----
+  const inAdmin = window.parent !== window, onServer = location.pathname.startsWith("/admin/"); // trong khung admin · mở từ web (kể cả tab riêng)
+  const saveLocal = () => { const copy = JSON.parse(JSON.stringify(inv)); copy.savedAt = Date.now(); const j = store.list.findIndex(x => x.id === inv.id);
+    if (j >= 0) store.list[j] = copy; else store.list.unshift(copy); persist(); renderSaved(); };
+  async function postInvoice(sum, extra) {
+    const r = await fetch("/api/admin/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "invoice", inv: sum, ...extra }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Server lỗi " + r.status); return r.json(); }
+  const tellAdmin = (code, extra) => { if (inAdmin) window.parent.postMessage({ type: "mg-invoice-saved", code, ...extra }, location.origin); };
+  const sumOf = rec => { const keep = inv; inv = rec; try { return invSummary(); } finally { inv = keep; } };
+  // Hồ sơ đã lưu trong máy mà chưa có trong Đơn đặt lịch (làm trước bản cập nhật / lúc mất mạng) → tự đưa lên, không báo bot
+  async function syncOld() {
+    if (!onServer) return; let n = 0, last = "";
+    for (const rec of store.list.filter(x => !x._synced)) {
+      try { const sum = sumOf(rec), res = await postInvoice(sum, { send: false, onlyNew: true, savedAt: rec.savedAt });
+        if (!res.saved && !res.exists) continue;
+        const cur = store.list.find(x => x.id === rec.id); if (cur && !cur._synced) cur._synced = JSON.stringify(sum);
+        if (res.saved) { n++; last = rec.code; } } catch (e) { break; } }
+    persist(); if (n) tellAdmin(last, { count: n }); }
+
   $("#bDown").addEventListener("click", async e => {
     if (!lastCanvas) return; e.preventDefault();
     try { clearTimeout(timer); await draw(); const url = URL.createObjectURL(await pngWithData(invSummary()));
       const a = document.createElement("a"); a.href = url; a.download = $("#bDown").download; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
-      toast("Đã tải hoá đơn · gửi cho bot qua 📎 → Document để tự lưu lịch");
-    } catch (err) { location.href = $("#bDown").href; } });
+      toast("Đã tải hoá đơn " + inv.code);
+    } catch (err) { location.href = $("#bDown").href; }
+    const sum = invSummary(), sig = JSON.stringify(sum); // tải về cũng lưu hồ sơ + cập nhật Đơn đặt lịch (bỏ qua hồ sơ còn trống)
+    if (!onServer || (!inv.name.trim() && !sum.total)) return;
+    const rec = inv; saveLocal(); if (rec._synced === sig) return;
+    try { if ((await postInvoice(sum, { send: false })).saved) { rec._synced = sig; if (rec === inv) saveLocal(); tellAdmin(rec.code); } }
+    catch (err) { toast("Đã tải hoá đơn, nhưng chưa vào được Đơn đặt lịch: " + (err.message || "lỗi mạng")); } });
 
   $("#bSave").onclick = async () => { const i = store.list.findIndex(x => x.id === inv.id);
     const sum = invSummary();
     const sig = JSON.stringify(sum), kind = inv._notified ? "update" : "new", changed = inv._notified !== sig;
-    const save = () => { const copy = JSON.parse(JSON.stringify(inv)); copy.savedAt = Date.now(); const j = store.list.findIndex(x => x.id === inv.id);
-      if (j >= 0) store.list[j] = copy; else store.list.unshift(copy); persist(); renderSaved(); };
-    save();
-    if (!changed) return toast("Đã lưu hồ sơ " + inv.code);
+    const save = saveLocal; save();
+    if (!changed) { // bot đã được báo rồi: chỉ bổ sung vào Đơn đặt lịch nếu còn thiếu
+      if (inv._synced !== sig) try { if ((await postInvoice(sum, { send: false })).saved) { inv._synced = sig; save(); tellAdmin(inv.code); } } catch (e) {}
+      return toast("Đã lưu hồ sơ " + inv.code); }
     // báo về bot Telegram kèm ảnh hoá đơn + sao lưu buổi chụp vào lịch của bot (/homnay, /lich…)
     clearTimeout(timer); await draw();
     const own = !!(bot.token && bot.chat);
-    const toSrv = async (extra) => { const r = await fetch("/api/admin/notify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "invoice", kind, inv: sum, ...extra }) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Server lỗi " + r.status); return r.json(); };
+    const toSrv = extra => postInvoice(sum, { kind, ...extra });
     let sent = false, saved = false, why = "";
     try { if (own) { const blob = await jpegBlob(); await tgPhotoSend(blob, invoiceText(sum, kind)); sent = true; }
       else { const res = await toSrv({ image: await jpegDataURL() }); sent = true; saved = !!res.saved; } } catch (e) { why = e.message || ""; }
     if (own) { try { saved = !!(await toSrv({ send: false })).saved; } catch (e) { /* mở ngoài admin: không sao lưu lịch được */ } }
-    if (sent) { inv._notified = sig; save(); }
-    if (saved && window.parent !== window) window.parent.postMessage({ type: "mg-invoice-saved", code: inv.code }, location.origin); // báo trang admin tải lại mục Đơn đặt lịch
-    toast(sent ? `Đã báo về bot · ${inv.code}${saved ? " · đã lưu vào lịch" : inv.date ? "" : " · chưa có ngày chụp nên chưa vào lịch"}` : "Đã lưu, nhưng chưa báo được về bot" + (why ? ": " + why : "")); };
+    if (sent) inv._notified = sig; if (saved) inv._synced = sig; if (sent || saved) save();
+    if (saved) tellAdmin(inv.code); // báo trang admin tải lại mục Đơn đặt lịch
+    toast(sent ? `Đã báo về bot · ${inv.code}${saved ? " · đã vào Đơn đặt lịch" : ""}${inv.date ? "" : " · chưa có ngày chụp"}` : (saved ? "Đã vào Đơn đặt lịch" : "Đã lưu") + ", nhưng chưa báo được về bot" + (why ? ": " + why : "")); };
   const jpegBlob = () => new Promise(r => lastCanvas.toBlob(r, "image/jpeg", .9));
   const jpegDataURL = () => lastCanvas.toDataURL("image/jpeg", .9);
   // ---- Bot Telegram riêng cho app hoá đơn ----
@@ -353,7 +376,7 @@ textarea{resize:vertical;min-height:62px}
     } catch (e) { toast(e.message); } };
   $("#bBotTest").onclick = async () => { readBot(); if (!bot.token || !bot.chat) return toast("Nhập token và Chat ID trước");
     try { await tgSend("🔔 Thử bot hoá đơn Mori Graphy: nếu thấy tin này là đã hoạt động."); toast("Đã gửi thử, xem Telegram nhé"); } catch (e) { toast(e.message); } };
-  $("#bDup").onclick = () => { inv = Object.assign(JSON.parse(JSON.stringify(inv)), { id: Date.now().toString(36), code: code(), issued: today(), paid: false, paidAll: false, _notified: "" }); fill(); schedule(); toast("Đã nhân bản, mã mới " + inv.code); };
+  $("#bDup").onclick = () => { inv = Object.assign(JSON.parse(JSON.stringify(inv)), { id: Date.now().toString(36), code: code(), issued: today(), paid: false, paidAll: false, _notified: "", _synced: "" }); fill(); schedule(); toast("Đã nhân bản, mã mới " + inv.code); };
   $("#bExport").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(store.list, null, 1)], { type: "application/json" }));
     a.download = `morigraphy-hoa-don-sao-luu-${today()}.json`; a.click(); };
   $("#fImport").onchange = async e => { const f = e.target.files[0]; if (!f) return;
@@ -494,7 +517,7 @@ textarea{resize:vertical;min-height:62px}
     dl.download = `MoriGraphy-hoa-don-${(inv.code || "hoso").replace(/[^\w-]+/g, "")}${inv.name ? "-" + inv.name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").replace(/[^\w]+/g, "-") : ""}.png`;
   }
 
-  fill(); renderSaved(); draw();
+  fill(); renderSaved(); draw(); syncOld();
 })();
 </script>
 </body></html>
