@@ -403,6 +403,9 @@ const shiftVN = b => (SHIFT_VN[b.time] || b.time) + (b.evening ? ` + tối đế
 const vnd = n => (Number(n) || 0).toLocaleString("vi-VN") + "đ";
 const dmy = k => String(k || "").split("-").reverse().join("/");
 async function notifySubject() { const st = (await readJSON(FILES.site, {})).studio || {}; return st.email ? "mailto:" + st.email : "mailto:admin@example.com"; }
+// Đã cọc = admin để Đã cọc / Hoàn tất, hoá đơn ghi đã thanh toán đủ, hoặc SePay báo nhận đủ tiền cọc
+const isDeposited = b => b.status === "deposited" || b.status === "done" || !!b.paidAll || (b.deposit > 0 && paidOf(b) >= b.deposit);
+const depositLine = b => b.paidAll ? "✅ Đã thanh toán đủ" : isDeposited(b) ? `✅ ĐÃ CỌC ${vnd(paidOf(b) || b.deposit)} · còn ${vnd(Math.max(0, b.total - (paidOf(b) || b.deposit)))}` : "⏳ Chưa cọc";
 function notifyBooking(bk) {
   const lines = [
     `📸 ĐƠN ĐẶT LỊCH MỚI · ${bk.code}`,
@@ -412,6 +415,7 @@ function notifyBooking(bk) {
     `Thám tử: ${bk.photographerName}${bk.staffName ? ` · Staff: ${bk.staffName}` : ""}`,
     `Nơi chụp: ${bk.zoneName} · ${bk.address}`,
     `Tổng: ${vnd(bk.total)} · Cọc: ${vnd(bk.deposit)}`,
+    depositLine(bk),
     bk.customer.note ? `Ghi chú: ${bk.customer.note}` : "",
   ].filter(Boolean);
   notifySubject().then(sub => notifier.send({ title: `Đơn mới ${bk.code}`, body: `${bk.customer.name} · ${bk.serviceName} · ${dmy(bk.date)} ${SHIFT_VN[bk.time] || ""}`, url: "/admin.html#bookings", tag: bk.code, text: lines.join("\n") }, sub));
@@ -483,13 +487,13 @@ const WEEKDAY_VN = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", 
 const vnKey = (offsetDays = 0) => { const d = new Date(Date.now() + 7 * 3600000 + offsetDays * 86400000); return d.toISOString().slice(0, 10); };
 const dayTitle = k => { const d = new Date(k + "T00:00:00Z"); return `📅 ${WEEKDAY_VN[d.getUTCDay()]}, ${dmy(k)}`; };
 const SHIFT_ORDER = { morning: 0, full: 1, afternoon: 2 };
-const bookingLine = b => `• ${shiftVN(b)} · ${b.customer.name} ${b.customer.phone}\n   ${b.serviceName} · ${b.photographerName}${b.staffName ? " + " + b.staffName : ""}\n   📍 ${placeOf(b)}\n   ${b.code}${b.manual ? " 🧾" : ""} · ${b.paidAll ? "Đã thanh toán đủ" : STATUS_VN[b.status] || b.status} · Tổng ${vnd(b.total)}${["deposited", "done", "paid"].includes(b.status) ? "" : " · Cọc " + vnd(b.deposit)}`;
+const bookingLine = b => `• ${shiftVN(b)} · ${b.customer.name} ${b.customer.phone}\n   ${b.serviceName} · ${b.photographerName}${b.staffName ? " + " + b.staffName : ""}\n   📍 ${placeOf(b)}\n   ${b.code}${b.manual ? " 🧾" : ""} · ${b.paidAll ? "Đã thanh toán đủ" : STATUS_VN[b.status] || b.status} · Tổng ${vnd(b.total)}${b.paidAll || ["deposited", "done"].includes(b.status) ? "" : (isDeposited(b) ? " · Đã cọc " : " · Chưa cọc ") + vnd(b.deposit)}`;
 function listByDay(list, empty) {
   if (!list.length) return empty;
   const by = {}; for (const b of list) (by[b.date] ||= []).push(b);
   return Object.keys(by).sort().map(k => dayTitle(k) + "\n" + by[k].sort((a, c) => (SHIFT_ORDER[a.time] ?? 9) - (SHIFT_ORDER[c.time] ?? 9)).map(bookingLine).join("\n")).join("\n\n");
 }
-const BOT_HELP = "Mori Graphy · xem lịch khách đặt\n\n/homnay  lịch hôm nay\n/mai  lịch ngày mai\n/tuan  lịch 7 ngày tới\n/lich  tất cả lịch sắp tới\n/ranh 20/12  ai rảnh ngày đó (hoặc /ranh mai, /ranh t7)\n  · hỏi thường cũng được: \u201cngày 20/12 có ai trống không\u201d\n/moi  đơn mới chưa xác nhận\n/don MG-261129-ABCD  chi tiết 1 đơn";
+const BOT_HELP = "Mori Graphy · xem lịch khách đặt\n\n/homnay  lịch hôm nay\n/mai  lịch ngày mai\n/tuan  lịch 7 ngày tới\n/lich  lịch sắp tới (chỉ đơn đã cọc)\n/ranh 20/12  ai rảnh ngày đó (hoặc /ranh mai, /ranh t7)\n  · hỏi thường cũng được: \u201cngày 20/12 có ai trống không\u201d\n/moi  đơn mới chưa xác nhận\n/don MG-261129-ABCD  chi tiết 1 đơn";
 /* ---------- Ai rảnh ngày nào (thám tử + staff) ----------
    Bận = đơn khách đặt được giao + ngày admin tích bận (Lịch bận thám tử) + đơn tự làm có ghi tên người đó + ngày nghỉ (không có trong ngày làm). */
 const noAccent = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
@@ -568,8 +572,8 @@ async function botReply(text, allowed, chatId) {
     case "mai": case "tomorrow": { const t = vnKey(1); return listByDay(range(t, t), `Ngày mai (${dmy(t)}) chưa có lịch chụp nào.`); }
     case "tuan": case "week": return listByDay(range(today, vnKey(6)), "7 ngày tới chưa có lịch chụp nào.");
     case "lich": case "sap": case "saptoi": {
-      const up = range(today, "9999-12-31"); const shown = up.slice().sort((a, c) => a.date.localeCompare(c.date)).slice(0, 40);
-      return listByDay(shown, "Chưa có lịch chụp nào sắp tới.") + (up.length > shown.length ? `\n\n… còn ${up.length - shown.length} đơn nữa, xem trong trang admin.` : "");
+      const up = range(today, "9999-12-31").filter(isDeposited); const shown = up.slice().sort((a, c) => a.date.localeCompare(c.date)).slice(0, 40);
+      return listByDay(shown, "Chưa có đơn đã cọc nào sắp tới.") + (up.length > shown.length ? `\n\n… còn ${up.length - shown.length} đơn nữa, xem trong trang admin.` : "");
     }
     case "moi": case "new": {
       const fresh = all.filter(b => b.status === "new").sort((a, c) => a.date.localeCompare(c.date));
@@ -635,8 +639,11 @@ async function remindTick() {
 }
 
 function notifyDeposit(bk, amount) {
-  const text = `💰 ĐÃ NHẬN CỌC · ${bk.code}\nKhách: ${bk.customer.name} · ${bk.customer.phone}\nVừa nhận: ${vnd(amount)} (đủ cọc ${vnd(bk.deposit)})\nNgày chụp: ${dmy(bk.date)} · ${SHIFT_VN[bk.time] || bk.time}`;
-  notifySubject().then(sub => notifier.send({ title: `Đã nhận cọc ${bk.code}`, body: `${bk.customer.name} · ${vnd(amount)}`, url: "/admin.html#bookings", tag: bk.code + "-coc", text }, sub));
+  // amount = tiền SePay vừa báo; không có = admin tự chuyển trạng thái sang "Đã cọc"
+  const text = [`💰 KHÁCH ĐÃ CỌC · ${bk.code}`, `Khách: ${bk.customer.name}${bk.customer.phone ? " · " + bk.customer.phone : ""}${bk.customer.instagram ? " · IG @" + bk.customer.instagram : ""}`,
+    `Gói: ${bk.serviceName}`, `Ngày: ${bk.date ? dmy(bk.date) : "chưa có"} · ${shiftVN(bk)}`, `Thám tử: ${bk.photographerName}${bk.staffName ? " · Staff: " + bk.staffName : ""}`, `Nơi chụp: ${placeOf(bk)}`,
+    amount ? `Vừa nhận: ${vnd(amount)}` : "", `Tổng: ${vnd(bk.total)}`, depositLine(bk)].filter(Boolean).join("\n");
+  notifySubject().then(sub => notifier.send({ title: `Khách đã cọc ${bk.code}`, body: `${bk.customer.name} · ${vnd(amount || bk.deposit)}`, url: "/admin.html#bookings", tag: bk.code + "-coc", text }, sub));
 }
 
 /* ---------------- HTTP helpers ---------------- */
@@ -1049,22 +1056,22 @@ async function adminApi(req, res, p, method) {
     const b = await readBody(req, 5000);
     return withBookingLock(async () => {
       const all = await readJSON(FILES.bookings, []);
-      const bk = all.find(x => x.code === bm[1]);
+      const bk = all.find(x => x.code === bm[1]); let justPaid = false; // vừa chuyển sang Đã cọc → báo bot
       if (!bk) { // đơn tự làm từ app hoá đơn: chỉ đổi trạng thái + ghi chú nội bộ
         const own = await readJSON(FILES.invoices, []), ib = own.find(x => x.code === bm[1]); if (!ib) return send(res, 404, { error: "Không tìm thấy đơn" });
-        if (b.status !== undefined) { if (!BOOKING_STATUSES.includes(b.status)) throw new Invalid("Trạng thái không hợp lệ"); ib.status = b.status; ib.statusByAdmin = true; }
+        if (b.status !== undefined) { if (!BOOKING_STATUSES.includes(b.status)) throw new Invalid("Trạng thái không hợp lệ"); justPaid = b.status === "deposited" && !isDeposited(ib); ib.status = b.status; ib.statusByAdmin = true; }
         if (b.adminNote !== undefined) ib.adminNote = clean(String(b.adminNote), 1000);
-        ib.updatedAt = new Date().toISOString(); await writeJSON(FILES.invoices, own);
+        ib.updatedAt = new Date().toISOString(); await writeJSON(FILES.invoices, own); if (justPaid) notifyDeposit(ib);
         return send(res, 200, ib);
       }
-      if (b.status !== undefined) { if (!BOOKING_STATUSES.includes(b.status)) throw new Invalid("Trạng thái không hợp lệ"); bk.status = b.status; if (b.status === "deposited" && !bk.depositedAt) bk.depositedAt = new Date().toISOString(); }
+      if (b.status !== undefined) { if (!BOOKING_STATUSES.includes(b.status)) throw new Invalid("Trạng thái không hợp lệ"); justPaid = b.status === "deposited" && !isDeposited(bk); bk.status = b.status; if (b.status === "deposited" && !bk.depositedAt) bk.depositedAt = new Date().toISOString(); }
       if (b.adminNote !== undefined) bk.adminNote = clean(String(b.adminNote), 1000);
       if (b.reviewHidden !== undefined || b.reviewReply !== undefined) {
         if (!bk.review) throw new Invalid("Đơn này chưa có đánh giá");
         if (b.reviewHidden !== undefined) bk.review.hidden = !!b.reviewHidden;
         if (b.reviewReply !== undefined) { const txt = clean(String(b.reviewReply), 600); if (txt) bk.review.reply = { text: txt, at: new Date().toISOString() }; else delete bk.review.reply; }
       }
-      bk.updatedAt = new Date().toISOString(); await writeJSON(FILES.bookings, all);
+      bk.updatedAt = new Date().toISOString(); await writeJSON(FILES.bookings, all); if (justPaid) notifyDeposit(bk);
       return send(res, 200, bk);
     });
   }
