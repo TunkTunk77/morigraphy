@@ -1,0 +1,33 @@
+# ShopBot chạy 24/24 trên Synology, tách riêng với web Mori.
+# Chạy trong thư mục dự án:  docker compose -f shopbot/docker-compose.yml up -d --build
+# Trang quản lý (chỉ mở trong mạng nhà, ĐỪNG mở cổng này trên router):
+#   Bot 1: http://IP-SYNOLOGY:5180     Bot 2: http://IP-SYNOLOGY:5181
+name: shopbot
+services:
+  shopbot:
+    build: .
+    image: shopbot:latest
+    container_name: shopbot
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      PORT: "5180"
+    ports:
+      - "5180:5180"
+    volumes:
+      - ./data:/data      # hàng, đơn, số dư, token của bot 1. Sao lưu thường xuyên.
+
+  shopbot2:
+    build: .
+    image: shopbot:latest
+    container_name: shopbot2
+    restart: unless-stopped
+    init: true
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      PORT: "5181"
+    ports:
+      - "5181:5181"
+    volumes:
+      - ./data2:/data     # dữ liệu của bot 2

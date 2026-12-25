@@ -1,0 +1,5 @@
+data/
+data2/
+*.bat
+*.md
+test.js

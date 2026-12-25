@@ -34,11 +34,21 @@
 - Bot 2 dùng chung code nhưng kho, khách, đơn, số dư, mật khẩu nằm riêng trong `data2`.
 - Phải tạo bot mới ở @BotFather và dán token mới. Dùng chung token với bot 1 thì cả hai cùng lỗi.
 - Dùng chung ngân hàng và SePay được: mỗi bot tự nhận mã của mình. Tiền của bot kia sẽ hiện "Không có mã" ở **Tiền vào**, đừng cộng tay lần nữa.
-- `Len-VPS.bat` chỉ đưa bot 1 lên VPS.
+
+## Chạy 24/24 trên Synology
+
+1. **Tắt cửa sổ bot trên máy tính trước**, và không bật lại nữa. Hai nơi cùng chạy một bot thì cả hai cùng lỗi.
+2. Trên Synology, trong thư mục dự án: `git pull`
+3. Chép thư mục `data` (bot 1) và `data2` (bot 2) từ máy tính vào thư mục `shopbot` trên Synology, để giữ hàng, đơn, số dư và token.
+4. Chạy: `docker compose -f shopbot/docker-compose.yml up -d --build`
+5. Trang quản lý: `http://IP-SYNOLOGY:5180` (bot 1), `http://IP-SYNOLOGY:5181` (bot 2). Chỉ mở trong mạng nhà, đừng mở cổng này trên router.
+
+- Bot chưa có dữ liệu sẽ hỏi mã cài đặt lần đầu: `docker compose -f shopbot/docker-compose.yml logs`
+- Cập nhật code: làm lại bước 2 và 4. Không chép lại `data`, `data2`, vì sẽ đè mất đơn mới.
 
 ## Cần nhớ
 
-- Tắt máy hoặc đóng cửa sổ là bot dừng. Muốn bán 24/7 thì để trên VPS.
+- Chạy bằng file .bat thì tắt máy hoặc đóng cửa sổ là bot dừng.
 - Chỉ chạy bot ở một nơi mỗi lúc.
 - Hàng, đơn, số dư và token nằm trong `data/shop.db`, ảnh sản phẩm trong `data/images`. Tắt bot rồi chép cả thư mục `data` để sao lưu. Đừng gửi thư mục này cho ai.
 - Quên mật khẩu trang quản lý: tắt bot, mở PowerShell trong thư mục này và chạy
