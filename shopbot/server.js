@@ -3,6 +3,8 @@
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
 const HOST = process.env.HOST || "127.0.0.1", PORT = Number(process.env.PORT) || 5180;
 const DATA = process.env.SHOP_DATA_DIR || path.join(__dirname, "data");
+// Trình duyệt dùng chung cookie cho mọi cổng → mỗi bot một tên, để mở 2 trang quản lý cùng lúc
+const SID = PORT === 5180 ? "shop_sid" : "shop_sid_" + PORT, SID_RE = new RegExp(`(?:^|;\\s*)${SID}=([a-f0-9]{48})`);
 const LOCAL = ["127.0.0.1", "localhost", "::1"].includes(HOST);
 fs.mkdirSync(DATA, { recursive: true });
 const IMAGES = path.join(DATA, "images"); fs.mkdirSync(IMAGES, { recursive: true });
@@ -21,9 +23,9 @@ const checkPassword = pw => {
   if (h && crypto.timingSafeEqual(Buffer.from(hash(String(pw || ""), salt), "hex"), Buffer.from(h, "hex"))) { fails = 0; return; }
   if (++fails >= 5) { fails = 0; lockUntil = Date.now() + 60000; } bad("Mật khẩu không đúng", 401);
 };
-const sid = req => (req.headers.cookie || "").match(/(?:^|;\s*)shop_sid=([a-f0-9]{48})/)?.[1];
+const sid = req => (req.headers.cookie || "").match(SID_RE)?.[1];
 const authed = req => (sessions.get(sid(req)) || 0) > Date.now();
-const login = res => { const id = crypto.randomBytes(24).toString("hex"); sessions.set(id, Date.now() + 7 * 864e5); res.setHeader("Set-Cookie", `shop_sid=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`); return { ok: true }; };
+const login = res => { const id = crypto.randomBytes(24).toString("hex"); sessions.set(id, Date.now() + 7 * 864e5); res.setHeader("Set-Cookie", `${SID}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`); return { ok: true }; };
 async function body(req) {
   let n = 0; const ch = [];
   for await (const c of req) { if ((n += c.length) > 2_000_000) bad("Dữ liệu quá lớn", 413); ch.push(c); }

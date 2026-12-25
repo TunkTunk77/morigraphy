@@ -28,6 +28,14 @@
 - Hết hàng, chuyển thiếu hoặc chuyển trễ: tiền nằm trong ví, khách mua lại được.
 - Khách ghi sai nội dung: khoản đó hiện "Không có mã" ở **Tiền vào**, bạn cộng tay ở tab **Khách**.
 
+## Bot thứ hai
+
+- Bấm đúp `Chay-Bot-2.bat`, trang quản lý ở http://127.0.0.1:5181. Hai bot chạy cùng lúc được, mỗi bot một cửa sổ.
+- Bot 2 dùng chung code nhưng kho, khách, đơn, số dư, mật khẩu nằm riêng trong `data2`.
+- Phải tạo bot mới ở @BotFather và dán token mới. Dùng chung token với bot 1 thì cả hai cùng lỗi.
+- Dùng chung ngân hàng và SePay được: mỗi bot tự nhận mã của mình. Tiền của bot kia sẽ hiện "Không có mã" ở **Tiền vào**, đừng cộng tay lần nữa.
+- `Len-VPS.bat` chỉ đưa bot 1 lên VPS.
+
 ## Cần nhớ
 
 - Tắt máy hoặc đóng cửa sổ là bot dừng. Muốn bán 24/7 thì để trên VPS.
