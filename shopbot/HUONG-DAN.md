@@ -22,6 +22,18 @@
 - `/kho`: xem tồn kho và ID sản phẩm
 - `/them 3` rồi xuống dòng, mỗi dòng một món: nhập hàng cho sản phẩm số 3
 
+## Báo đơn vào group riêng
+
+1. Tạo group trên Telegram, thêm bot vào.
+2. Chủ shop gõ `/thongbao` trong group (group có chia chủ đề thì gõ trong chủ đề muốn nhận).
+3. Từ đó đơn mới, tiền vào, thông tin khách gửi và báo sắp hết hàng đều vào group, không vào chat riêng nữa.
+
+Tắt: gõ `/tatthongbao` trong group. Người trong group thấy được tên, ID và thông tin khách gửi, nên chỉ thêm người tin được.
+
+## Báo khách có hàng mới
+
+Nhập kho xong, khoảng 1 phút sau bot nhắn mọi khách đã từng bấm Start, kèm nút mua. Nhập nhiều món liền nhau thì gộp thành một tin. Không muốn báo thì bỏ tick **Báo cho tất cả khách** trong hộp Kho. Lệnh `/them` luôn báo khách. Món đang ẩn hoặc đã hết lại thì không báo.
+
 ## Tiền chạy thế nào
 
 - Tiền khách chuyển luôn vào ví trong bot trước, rồi bot mới trừ ví để mua.

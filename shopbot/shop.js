@@ -33,6 +33,8 @@ module.exports = function openShop(file) {
     db.exec("ALTER TABLE orders ADD COLUMN delivered_at TEXT NOT NULL DEFAULT ''");
     db.exec("UPDATE orders SET delivered_at=created_at WHERE status='done' AND product_id IN (SELECT id FROM products WHERE delivery='auto')"); // hàng tự động giao ngay lúc mua
   }
+  // contact: suất hàng không có acc sẵn, khách mua xong thì liên hệ chủ shop để nhận
+  for (const t of ["stock", "orders"]) if (!db.prepare(`PRAGMA table_info(${t})`).all().some(c => c.name === "contact")) db.exec(`ALTER TABLE ${t} ADD COLUMN contact INTEGER NOT NULL DEFAULT 0`);
   // icon = logo nhỏ trên nút; Telegram cần nó ở dạng custom emoji nên phải nhớ mã emoji của từng ảnh
   db.exec(`CREATE TABLE IF NOT EXISTS icons(hash TEXT PRIMARY KEY, emoji_id TEXT NOT NULL DEFAULT '');
     CREATE TABLE IF NOT EXISTS categories(name TEXT PRIMARY KEY, icon TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0);`);
@@ -77,9 +79,11 @@ module.exports = function openShop(file) {
       userId, p.id, p.name, qty, total, auto ? "done" : "processing", now()).lastInsertRowid);
     credit(userId, -total, `Mua đơn #${id}`);
     if (auto) {
-      const items = all("SELECT id, content FROM stock WHERE product_id=? AND order_id IS NULL ORDER BY id LIMIT ?", p.id, qty);
+      const items = all("SELECT id, content, contact FROM stock WHERE product_id=? AND order_id IS NULL ORDER BY contact, id LIMIT ?", p.id, qty);
       for (const s of items) run("UPDATE stock SET order_id=? WHERE id=?", id, s.id);
-      run("UPDATE orders SET content=?, delivered_at=created_at WHERE id=?", items.map(s => s.content).join("\n"), id);
+      run("UPDATE orders SET content=?, delivered_at=created_at WHERE id=?", items.filter(s => !s.contact).map(s => s.content).join("\n"), id);
+      const contact = items.filter(s => s.contact).length;
+      if (contact) run("UPDATE orders SET contact=?, status='processing', delivered_at='' WHERE id=?", contact, id);
     }
     return { order: get("SELECT * FROM orders WHERE id=?", id), product: product(p.id) };
   }
@@ -142,6 +146,16 @@ module.exports = function openShop(file) {
       return { added, skipped: items.length - added };
     });
   }
+  // Đặt số suất liên hệ còn bán; gộp luôn các dòng "Liên hệ…" từng nhập tay làm hàng
+  const setContact = (productId, n) => tx(() => {
+    if (!product(productId)) fail("Không có sản phẩm này");
+    if (!Number.isInteger(n) || n < 0 || n > 1000) fail("Số suất liên hệ từ 0 tới 1000");
+    const old = all("SELECT id, content, contact FROM stock WHERE product_id=? AND order_id IS NULL", productId).filter(s => s.contact || isContactText(s.content));
+    for (const s of old) run("DELETE FROM stock WHERE id=?", s.id);
+    for (let i = 0; i < n; i++) run("INSERT INTO stock(product_id,content,added_at,contact) VALUES(?,?,?,1)", productId, "Liên hệ chủ shop để nhận acc", now());
+    return { contact: n, added: Math.max(0, n - old.length) };
+  });
+  const isContactText = s => /^liên hệ/i.test(s.normalize("NFC").trim());
   function saveProduct(b) {
     const price = Number(b.price), name = String(b.name || "").trim().slice(0, 100);
     if (!name) fail("Chưa nhập tên sản phẩm");
@@ -156,7 +170,7 @@ module.exports = function openShop(file) {
     const o = get("SELECT * FROM orders WHERE id=?", id);
     if (!o || o.status !== "processing") fail("Đơn này không còn chờ giao");
     if (!content.trim()) fail("Chưa nhập nội dung giao");
-    run("UPDATE orders SET status='done', content=?, delivered_at=? WHERE id=?", content.trim().slice(0, 3000), now(), id);
+    run("UPDATE orders SET status='done', content=?, delivered_at=? WHERE id=?", [o.content, content.trim().slice(0, 3000)].filter(Boolean).join("\n"), now(), id);
     return get("SELECT * FROM orders WHERE id=?", id);
   });
   const refund = id => tx(() => {
@@ -171,5 +185,5 @@ module.exports = function openShop(file) {
     credit(userId, delta, reason || "Chủ shop chỉnh số dư"); return user(userId);
   });
 
-  return { get, all, run, setting, setSetting, categories, products, product, user, touchUser, buy, createPayment, bankIn, approve, expireOld, addStock, saveProduct, deliver, refund, adjust, EXPIRE_MIN, close: () => db.close() };
+  return { get, all, run, setting, setSetting, categories, products, product, user, touchUser, buy, createPayment, bankIn, approve, expireOld, addStock, setContact, isContactText, saveProduct, deliver, refund, adjust, EXPIRE_MIN, close: () => db.close() };
 };

@@ -5,6 +5,7 @@ const TG = process.env.SHOP_TG_API || "https://api.telegram.org";
 const QR = process.env.SHOP_QR_API || "https://vietqr.app";
 const { findBank } = require("./banks");
 const SEPAY = process.env.SHOP_SEPAY_API || "https://my.sepay.vn";
+const RESTOCK_MS = Number(process.env.SHOP_RESTOCK_MS) || 60000;
 const SEPAY_MS = Number(process.env.SHOP_SEPAY_MS) || 10000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -50,7 +51,7 @@ module.exports = function createBot(shop, imageDir) {
       const j = await r.json().catch(() => ({}));
       if (j.ok) return j.result;
       if (r.status === 429 && i < 3) { await sleep(((j.parameters?.retry_after || 1) + 0.5) * 1000); continue; }
-      const e = new Error(j.description || `Telegram lỗi ${r.status}`); e.status = r.status; throw e;
+      const e = new Error(j.description || `Telegram lỗi ${r.status}`); e.status = r.status; e.movedTo = j.parameters?.migrate_to_chat_id; throw e;
     }
   }
   const send = (chat_id, text, reply_markup) => call("sendMessage", { chat_id, text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, reply_markup });
@@ -67,7 +68,38 @@ module.exports = function createBot(shop, imageDir) {
       });
   };
   const admins = () => shop.setting("adminIds").split(/[\s,]+/).filter(Boolean).map(Number);
-  const notify = async text => { for (const id of admins()) await trySend(id, text); };
+  // Đã chọn group thì báo vào group; gửi group không được thì báo riêng cho chủ shop để không sót đơn
+  async function notify(text) {
+    const [chat, topic] = shop.setting("notifyChat").split(":");
+    let note = "";
+    if (chat) {
+      const body = id => ({ chat_id: Number(id), text, parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...(topic ? { message_thread_id: Number(topic) } : {}) });
+      try { return void await call("sendMessage", body(chat)); }
+      catch (e) {
+        if (e.movedTo) { // group thường được nâng lên supergroup thì đổi ID
+          shop.setSetting("notifyChat", String(e.movedTo));
+          try { return void await call("sendMessage", { ...body(e.movedTo), message_thread_id: undefined }); } catch (x) { e = x; }
+        }
+        console.error("• Báo vào group lỗi:", e.message);
+        note = `\n\n⚠️ Không gửi được vào group thông báo (${esc(e.message)}). Kiểm tra bot còn trong group không, rồi gõ lại /thongbao trong group.`;
+      }
+    }
+    for (const id of admins()) await trySend(id, text + note);
+  }
+  async function onGroupMessage(m) {
+    const c = (m.text || "").trim().match(/^\/(thongbao|tatthongbao)(?:@(\w+))?$/i);
+    if (!c || (c[2] && c[2].toLowerCase() !== status.bot.toLowerCase())) return;
+    const chat = m.chat.id, topic = m.is_topic_message ? m.message_thread_id : 0;
+    const reply = text => call("sendMessage", { chat_id: chat, text, parse_mode: "HTML", ...(topic ? { message_thread_id: topic } : {}) });
+    if (m.sender_chat) return reply("Bạn đang nhắn ẩn danh nên bot không biết có phải chủ shop không. Tắt ẩn danh rồi gõ lại nhé.");
+    if (!admins().includes(m.from?.id)) return; // người khác trong group gõ thì bỏ qua
+    if (c[1].toLowerCase() === "thongbao") {
+      shop.setSetting("notifyChat", topic ? `${chat}:${topic}` : String(chat));
+      return reply("✅ Từ giờ đơn hàng, tiền vào và báo sắp hết hàng sẽ gửi vào đây, không gửi vào chat riêng nữa.\nMuốn tắt: gõ /tatthongbao");
+    }
+    if (shop.setting("notifyChat").split(":")[0] !== String(chat)) return reply("Group này đang không nhận thông báo.");
+    shop.setSetting("notifyChat", ""); return reply("🔕 Đã tắt. Thông báo quay về chat riêng của chủ shop.");
+  }
   const who = u => `${esc(u.name || "Khách")}${u.username ? ` (@${esc(u.username)})` : ""} · <code>${u.id}</code>`;
   const bankReady = () => !!(findBank(shop.setting("bankCode")) && shop.setting("bankAcc"));
 
@@ -100,6 +132,12 @@ module.exports = function createBot(shop, imageDir) {
     fd.append("photo", new Blob([fs.readFileSync(path.join(imageDir, image))], { type: "image/jpeg" }), "sp.jpg");
     const r = await call("sendPhoto", fd, 30000), id = r?.photo?.at(-1)?.file_id; if (id) fileIds.set(key, id);
     return r;
+  }
+  // Có @username thì mở thẳng chat với chủ shop, soạn sẵn mã đơn; không có (số điện thoại…) thì hiện thông tin hỗ trợ
+  function contactBtn(o) {
+    const s = shop.setting("support").trim(), text = "💬 Liên hệ chủ shop để nhận acc";
+    const name = s.match(/(?:^|[\s:(,])(?:@|(?:https?:\/\/)?t\.me\/)([a-z]\w{3,31})(?![\w@]|\.\w)/i)?.[1] || s.match(/^[a-z]\w{4,31}$/i)?.[0];
+    return name ? { text, url: `https://t.me/${name}?text=${encodeURIComponent(`Mình muốn nhận acc đơn #${o.id}: ${o.product_name} × ${o.contact}`)}` } : btn(text, "sp");
   }
   async function productView(chat, msgId, p, isPhoto) {
     const max = p.delivery === "auto" ? Math.min(p.stock, 100) : 100;
@@ -154,6 +192,7 @@ module.exports = function createBot(shop, imageDir) {
   // Gửi hàng xong thì gửi thêm tin hướng dẫn; xem lại đơn cũ cũng thấy
   async function sendOrder(chat, o) {
     await sendItems(chat, o);
+    if (o.contact && o.status === "processing") await send(chat, `💬 <b>Liên hệ chủ shop để nhận acc</b>\n${o.content ? `Còn ${o.contact} acc nữa, bấm` : "Bấm"} nút bên dưới và gửi mã đơn <b>#${o.id}</b> cho chủ shop.`, { inline_keyboard: [[contactBtn(o)]] });
     const guide = o.status === "done" && shop.get("SELECT guide FROM products WHERE id=?", o.product_id)?.guide;
     if (guide) await trySend(chat, `📖 <b>Hướng dẫn sử dụng ${esc(o.product_name)}</b>\n\n${esc(guide)}`);
     if (o.status === "done") await trySend(chat, "Bạn muốn làm gì tiếp theo?", { inline_keyboard: [[btn("🛒 Mua lại", `p:${o.product_id}`), btn("📋 Đơn hàng", "ol")]] });
@@ -168,12 +207,12 @@ module.exports = function createBot(shop, imageDir) {
   }
   async function afterBuy({ order, product }) {
     const u = shop.user(order.user_id);
-    if (order.status === "processing") {
+    if (order.status === "processing" && !order.contact) {
       const ask = product.ask || "Gửi thông tin cần thiết cho đơn này (email, ghi chú…):";
       shop.run("UPDATE users SET state=? WHERE id=?", `note:${order.id}`, u.id);
       await trySend(u.id, `✅ Đã nhận đơn <b>#${order.id}</b>: ${esc(order.product_name)} × ${order.qty}\n\n✍️ ${esc(ask)}`);
     } else await sendOrder(u.id, order).catch(e => console.error(`• Giao đơn #${order.id} lỗi:`, e.message));
-    await notify(`🛒 <b>Đơn #${order.id}</b>${order.status === "processing" ? " · CẦN GIAO TAY" : ""}\n${esc(order.product_name)} × ${order.qty} · ${vnd(order.total)}\n${who(u)}${delivered(order)}`);
+    await notify(`🛒 <b>Đơn #${order.id}</b>${order.contact ? " · KHÁCH LIÊN HỆ NHẬN ACC" : order.status === "processing" ? " · CẦN GIAO TAY" : ""}\n${esc(order.product_name)} × ${order.qty} · ${vnd(order.total)}\n${who(u)}${delivered(order)}`);
     const low = Number(shop.setting("lowStock", "3"));
     if (product.delivery === "auto" && product.stock <= low) await notify(`⚠️ <b>${esc(product.name)}</b> chỉ còn ${product.stock} trong kho.`);
   }
@@ -194,11 +233,12 @@ module.exports = function createBot(shop, imageDir) {
       return true;
     }
     const m = text.match(/^\/them\s+(\d+)\s*\n([\s\S]+)/);
-    if (m) { const r = shop.addStock(Number(m[1]), m[2]); await send(chat, `✅ Đã thêm ${r.added} món vào ${esc(shop.product(Number(m[1])).name)}${r.skipped ? `, bỏ ${r.skipped} món trùng` : ""}.`); return true; }
+    if (m) { const r = shop.addStock(Number(m[1]), m[2]); restock(Number(m[1]), r.added); await send(chat, `✅ Đã thêm ${r.added} món vào ${esc(shop.product(Number(m[1])).name)}${r.skipped ? `, bỏ ${r.skipped} món trùng` : ""}.${r.added ? " Khoảng 1 phút nữa bot sẽ báo khách có hàng." : ""}`); return true; }
     if (/^\/them\b/.test(text)) { await send(chat, "Cú pháp:\n<pre>/them ID\nmón 1\nmón 2</pre>\nXem ID bằng /kho"); return true; }
     return false;
   }
   async function onMessage(m) {
+    if (m.chat.type === "group" || m.chat.type === "supergroup") return onGroupMessage(m);
     if (m.chat.type !== "private" || !m.text) return;
     const u = shop.touchUser(m.from), chat = m.chat.id, t = m.text.trim();
     if (u.blocked) return;
@@ -242,6 +282,7 @@ module.exports = function createBot(shop, imageDir) {
       if (u.state && !u.state.startsWith("note:")) shop.run("UPDATE users SET state='' WHERE id=?", u.id);
       const [k, a, b] = String(c.data || "").split(":");
       if (k === "s") return await shopView(chat, id);
+      if (k === "sp") return await send(chat, helpText());
       if (k === "ol") return await ordersView(chat, u);
       if (k === "nc") { shop.run("UPDATE users SET state='topup' WHERE id=?", u.id); return await send(chat, "✍️ Nhập số tiền muốn nạp (ví dụ 150000 hoặc 150k):"); }
       if (k === "n") { const n = Number(a); if (!bankReady()) return; return await payView(chat, shop.createPayment(u.id, { amount: n }), n, "Nạp tiền vào ví"); }
@@ -353,11 +394,32 @@ module.exports = function createBot(shop, imageDir) {
     }
   }
   const cast = { running: false, sent: 0, failed: 0, total: 0 };
-  async function broadcast(text) {
+  /* ---------- Báo khách có hàng mới ----------
+     Đợi 1 phút sau lần nhập cuối rồi gửi một tin chung, để nhập nhiều món liền nhau không thành nhiều tin.
+     Danh sách chờ lưu trong dữ liệu nên tắt mở bot giữa chừng vẫn gửi. */
+  function restock(productId, added) {
+    if (!(added > 0)) return;
+    const w = JSON.parse(shop.setting("restock") || '{"ids":[]}');
+    shop.setSetting("restock", JSON.stringify({ ids: [...new Set([...w.ids, productId])], at: Date.now() }));
+  }
+  async function pollRestock() {
+    while (!stopped) {
+      await sleep(Math.min(5000, RESTOCK_MS));
+      try {
+        const w = JSON.parse(shop.setting("restock") || "null");
+        if (!w || !status.bot || cast.running || Date.now() - w.at < RESTOCK_MS) continue;
+        shop.setSetting("restock", "");
+        const list = w.ids.map(id => shop.product(id)).filter(p => p?.active && p.stock > 0).slice(0, 20);
+        if (list.length) broadcast(`🔔 <b>${esc(shop.setting("shopName") || "Shop")} vừa có thêm hàng!</b>\n\n${list.map(p => `• ${esc(p.name)} · <b>${vnd(p.price)}</b> · còn ${p.stock}`).join("\n")}\n\nBấm để mua ngay:`, { inline_keyboard: list.map(p => [btn(`🛒 ${p.name}`, `p:${p.id}`, p.emoji)]) });
+      } catch (e) { console.error("• Báo hàng mới lỗi:", e.message); }
+    }
+  }
+  // markup có sẵn thì text đã là HTML; tin chủ shop tự gõ thì phải escape
+  async function broadcast(text, markup) {
     if (cast.running) { const e = new Error("Đang gửi một thông báo khác"); e.user = true; throw e; }
     const ids = shop.all("SELECT id FROM users WHERE blocked=0").map(u => u.id);
     Object.assign(cast, { running: true, sent: 0, failed: 0, total: ids.length });
-    (async () => { for (const id of ids) { (await trySend(id, esc(text))) ? cast.sent++ : cast.failed++; await sleep(60); } cast.running = false; })();
+    (async () => { for (const id of ids) { (await trySend(id, markup ? text : esc(text), markup)) ? cast.sent++ : cast.failed++; await sleep(60); } cast.running = false; })();
   }
-  return { status, cast, wakeIcons: () => iconWake(), broadcast, afterPaid, trySend, sendOrder, vnd, esc, start() { pollTelegram(); pollSepay(); pollIcons(); }, stop() { stopped = true; } };
+  return { status, cast, wakeIcons: () => iconWake(), restock, broadcast, afterPaid, trySend, sendOrder, vnd, esc, start() { pollTelegram(); pollSepay(); pollIcons(); pollRestock(); }, stop() { stopped = true; } };
 };

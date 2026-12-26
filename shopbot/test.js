@@ -3,7 +3,7 @@
 const { test, after } = require("node:test"), assert = require("node:assert"), http = require("node:http"), fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { spawn } = require("node:child_process");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shopbot-")), sleep = ms => new Promise(r => setTimeout(r, ms));
 const qr = []; let qrOk = true;
-const stickers = []; let premium = true;
+const stickers = []; let premium = true, gone = 0;
 const sent = [], updates = [], bank = []; let uid = 1, mid = 100, child, cookie = "";
 const mock = http.createServer(async (req, res) => {
   const ch = []; for await (const c of req) ch.push(c); const raw = Buffer.concat(ch).toString();
@@ -15,6 +15,7 @@ const mock = http.createServer(async (req, res) => {
   if (m === "getUpdates") { let l; for (let i = 0; i < 20 && !(l = updates.filter(u => u.update_id >= b.offset)).length; i++) await sleep(20); return ok({ ok: true, result: l }); }
   if (m === "getStickerSet") return ok({ ok: true, result: { stickers } });
   if (m === "createNewStickerSet" || m === "addStickerToSet") stickers.push({ custom_emoji_id: "emo" + (stickers.length + 1) });
+  if (m === "sendMessage" && b.chat_id === gone) { res.statusCode = 400; return ok(gone === -300 ? { ok: false, description: "Bad Request: group chat was upgraded", parameters: { migrate_to_chat_id: -400 } } : { ok: false, description: "Forbidden: bot was kicked" }); }
   if (!premium && raw.includes("icon_custom_emoji_id")) { res.statusCode = 400; return ok({ ok: false, description: "Bad Request: not allowed" }); }
   sent.push({ m, ...b }); ok({ ok: true, result: { message_id: ++mid } });
 });
@@ -30,7 +31,7 @@ after(() => { child?.kill(); mock.close(); mock.closeAllConnections(); });
 
 test("luồng bán hàng đầy đủ", async () => {
   await new Promise(r => mock.listen(5196, "127.0.0.1", r));
-  child = spawn(process.execPath, ["server.js"], { cwd: __dirname, env: { ...process.env, PORT: P, HOST: "127.0.0.1", SHOP_DATA_DIR: dir, SHOP_TG_API: "http://127.0.0.1:5196", SHOP_SEPAY_API: "http://127.0.0.1:5196", SHOP_SEPAY_MS: "80", SHOP_QR_API: "http://127.0.0.1:5196" }, stdio: ["ignore", "ignore", "inherit"] });
+  child = spawn(process.execPath, ["server.js"], { cwd: __dirname, env: { ...process.env, PORT: P, HOST: "127.0.0.1", SHOP_DATA_DIR: dir, SHOP_TG_API: "http://127.0.0.1:5196", SHOP_SEPAY_API: "http://127.0.0.1:5196", SHOP_SEPAY_MS: "80", SHOP_RESTOCK_MS: "500", SHOP_QR_API: "http://127.0.0.1:5196" }, stdio: ["ignore", "ignore", "inherit"] });
   await until(() => fetch(base).then(r => r.ok, () => false), "server");
   // bảo mật trang quản lý
   assert.equal((await api("products")).s, 401);
@@ -111,6 +112,42 @@ test("luồng bán hàng đầy đủ", async () => {
   assert.deepEqual([kb[1][0].text, kb[1][0].icon_custom_emoji_id], ["Adobe | 115k | 📦 ∞", "emo2"]);
   premium = false; say(6, "🛍 Mua hàng"); kb = (await got(6, /Chọn danh mục/)).reply_markup.inline_keyboard;
   assert.equal(kb[1][0].text, "Adobe | 115k | 📦 ∞"); assert.equal((await api("settings")).d.status.icons, "off");
+  // thông báo vào group: chỉ chủ shop chọn được, có dự phòng khi group hỏng
+  const group = (id, text, uid_, extra) => updates.push({ update_id: uid++, message: { message_id: ++mid, from: from(uid_), chat: { id, type: "supergroup" }, text, ...extra } });
+  const topup = async u => { const n = sent.length; await api("user/adjust", { id: u, delta: 30000 }); tap(u, `w:${man}:1`); return until(() => sent.slice(n).find(x => /CẦN GIAO TAY/.test(x.text || "")), "báo đơn"); };
+  group(-200, "/thongbao", 4); assert.equal((await topup(4)).chat_id, 1, "người lạ không chuyển được thông báo");
+  assert.ok(!sent.some(x => x.chat_id === -200));
+  group(-200, "/thongbao@bot_khac", 1); group(-200, "/thongbao@test_bot", 1, { is_topic_message: true, message_thread_id: 7 }); await got(-200, /Từ giờ/);
+  let n0 = sent.length, msg = await topup(4); assert.deepEqual([msg.chat_id, msg.message_thread_id], [-200, 7]); assert.ok(!sent.slice(n0).some(x => x.chat_id === 1), "chat riêng không còn bị báo");
+  gone = -200; msg = await topup(4); assert.equal(msg.chat_id, 1); assert.match(msg.text, /Không gửi được vào group/);
+  gone = 0; group(-300, "/thongbao", 1); await got(-300, /Từ giờ/); gone = -300; assert.equal((await topup(4)).chat_id, -400); assert.equal((await topup(4)).chat_id, -400); gone = 0;
+  group(-400, "/tatthongbao", 1); await got(-400, /Đã tắt/); assert.equal((await topup(4)).chat_id, 1);
+  // suất liên hệ: gộp dòng nhập tay, bán acc thật trước, khách nhận nút liên hệ
+  const cp = (await api("product", { name: "Capcut", price: 10000, delivery: "auto", active: true, guide: "HDSD" })).d.id;
+  await api("stock", { product: cp, text: "Liên hệ để lấy acc!\nLiên hệ để lấy acc!.\ncap|1" });
+  assert.equal((await api("stock/contact", { product: cp, n: -1 })).s, 400); assert.equal((await api("stock/contact", { product: cp, n: 6 })).s, 200);
+  const st = (await api("stock?product=" + cp)).d; assert.deepEqual([st.length, st.filter(s => s.contact).length], [7, 6]);
+  await api("settings", { support: "@chu_shop" }); await api("user/adjust", { id: 8, delta: 0 }); say(8, "/start"); await got(8, /Chào/); await api("user/adjust", { id: 8, delta: 100000 });
+  tap(8, `w:${cp}:2`); const ct = await got(8, /Liên hệ chủ shop để nhận acc/), co = (await api("orders?q=Capcut")).d[0];
+  assert.match(ct.text, /Còn 1 acc nữa/); assert.ok(ct.reply_markup.inline_keyboard[0][0].url.startsWith("https://t.me/chu_shop?text=")); assert.match(decodeURIComponent(ct.reply_markup.inline_keyboard[0][0].url), new RegExp(`đơn #${co.id}: Capcut × 1`));
+  assert.deepEqual([co.status, co.content, co.contact, co.delivered_at], ["processing", "cap|1", 1, ""]);
+  assert.match((await got(1, /KHÁCH LIÊN HỆ NHẬN ACC/)).text, /chờ giao$/); assert.ok(!sent.some(x => x.chat_id == 8 && /HDSD|làm gì tiếp theo/.test(x.text || "")), "chưa giao thì chưa gửi hướng dẫn");
+  await api("order/deliver", { id: co.id, content: "cap|2" }); assert.match((await got(8, /cap\|1\ncap\|2/)).text, /Ngày trả đơn: \d/); await got(8, /HDSD/);
+  for (const [support, want] of [["", "sp"], ["Zalo 0901234567", "sp"], ["mail a@gmail.com", "sp"], ["Tele: https://t.me/chu_shop", "url"], ["chu_shop", "url"]]) {
+    await api("settings", { support }); const n = sent.length; tap(8, `w:${cp}:1`);
+    const b = (await until(() => sent.slice(n).find(x => x.chat_id === 8 && /để nhận acc/.test(x.text || "")), "nút liên hệ")).reply_markup.inline_keyboard[0][0]; assert.equal(b.url ? "url" : b.callback_data, want, support);
+  }
+  tap(8, "sp"); await got(8, /Hỗ trợ/);
+  // báo hàng về: gộp nhiều món một tin, bỏ tick thì không báo, khách bị chặn không nhận
+  const isNew = x => /vừa có thêm hàng/.test(x.text || ""); await sleep(1100);
+  let r0 = sent.length; await api("stock", { product: cp, text: "im|1" }); await api("stock/contact", { product: cp, n: 3 }); await api("stock/contact", { product: cp, n: 2, notify: true }); await api("stock", { product: cp, text: "im|1", notify: true });
+  await sleep(1200); assert.ok(!sent.slice(r0).some(isNew), "không báo khi bỏ tick, giảm suất hoặc trùng hết");
+  await api("user/block", { id: 7, blocked: true });
+  await api("stock/contact", { product: cp, n: 5, notify: true }); await api("stock", { product: pid, text: "moi|1", notify: true });
+  await until(() => sent.slice(r0).filter(x => isNew(x) && x.chat_id === 8).length, "báo hàng về"); await sleep(1300);
+  const news = sent.slice(r0).filter(isNew), nw = news.find(x => x.chat_id === 8);
+  assert.equal(new Set(news.map(x => x.chat_id)).size, news.length, "mỗi khách một tin"); assert.ok(!news.some(x => x.chat_id === 7)); assert.ok(news.length >= 5);
+  assert.match(nw.text, /Capcut · <b>10\.000đ<\/b> · còn 6[\s\S]*ChatGPT/); assert.deepEqual(nw.reply_markup.inline_keyboard.map(r => r[0].callback_data), ["p:" + cp, "p:" + pid]);
   // lệnh chủ shop: chỉ chủ shop dùng được
   say(1, `/them ${pid}\nz|9`); await got(1, /Đã thêm 1 món/); say(4, `/them ${pid}\nhack`); await sleep(300);
   assert.ok(!(await api("stock?product=" + pid)).d.some(s => s.content === "hack"));
