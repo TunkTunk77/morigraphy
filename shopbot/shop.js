@@ -29,6 +29,10 @@ module.exports = function openShop(file) {
   if (!db.prepare("PRAGMA table_info(products)").all().some(c => c.name === "image")) db.exec("ALTER TABLE products ADD COLUMN image TEXT NOT NULL DEFAULT ''");
   if (!db.prepare("PRAGMA table_info(products)").all().some(c => c.name === "icon")) db.exec("ALTER TABLE products ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
   if (!db.prepare("PRAGMA table_info(products)").all().some(c => c.name === "guide")) db.exec("ALTER TABLE products ADD COLUMN guide TEXT NOT NULL DEFAULT ''");
+  if (!db.prepare("PRAGMA table_info(orders)").all().some(c => c.name === "delivered_at")) {
+    db.exec("ALTER TABLE orders ADD COLUMN delivered_at TEXT NOT NULL DEFAULT ''");
+    db.exec("UPDATE orders SET delivered_at=created_at WHERE status='done' AND product_id IN (SELECT id FROM products WHERE delivery='auto')"); // hàng tự động giao ngay lúc mua
+  }
   // icon = logo nhỏ trên nút; Telegram cần nó ở dạng custom emoji nên phải nhớ mã emoji của từng ảnh
   db.exec(`CREATE TABLE IF NOT EXISTS icons(hash TEXT PRIMARY KEY, emoji_id TEXT NOT NULL DEFAULT '');
     CREATE TABLE IF NOT EXISTS categories(name TEXT PRIMARY KEY, icon TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0);`);
@@ -75,7 +79,7 @@ module.exports = function openShop(file) {
     if (auto) {
       const items = all("SELECT id, content FROM stock WHERE product_id=? AND order_id IS NULL ORDER BY id LIMIT ?", p.id, qty);
       for (const s of items) run("UPDATE stock SET order_id=? WHERE id=?", id, s.id);
-      run("UPDATE orders SET content=? WHERE id=?", items.map(s => s.content).join("\n"), id);
+      run("UPDATE orders SET content=?, delivered_at=created_at WHERE id=?", items.map(s => s.content).join("\n"), id);
     }
     return { order: get("SELECT * FROM orders WHERE id=?", id), product: product(p.id) };
   }
@@ -152,7 +156,7 @@ module.exports = function openShop(file) {
     const o = get("SELECT * FROM orders WHERE id=?", id);
     if (!o || o.status !== "processing") fail("Đơn này không còn chờ giao");
     if (!content.trim()) fail("Chưa nhập nội dung giao");
-    run("UPDATE orders SET status='done', content=? WHERE id=?", content.trim().slice(0, 3000), id);
+    run("UPDATE orders SET status='done', content=?, delivered_at=? WHERE id=?", content.trim().slice(0, 3000), now(), id);
     return get("SELECT * FROM orders WHERE id=?", id);
   });
   const refund = id => tx(() => {

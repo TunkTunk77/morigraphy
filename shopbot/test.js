@@ -56,7 +56,10 @@ test("luồng bán hàng đầy đủ", async () => {
   assert.match((await got(2, /<pre>/)).text, /a\|1\nb\|2/);
   assert.match((await got(2, /Hướng dẫn sử dụng/)).text, /B1: mở &lt;link&gt;\nB2/);
   assert.ok(sent.findIndex(x => /<pre>/.test(x.text)) < sent.findIndex(x => /Hướng dẫn sử dụng/.test(x.text)), "hàng trước, hướng dẫn sau");
-  await got(1, /Đơn #1/); await sleep(300);
+  assert.match((await got(2, /<pre>/)).text, /Ngày trả đơn: \d\d\/\d\d\/\d{4} \d\d:\d\d\n/);
+  assert.deepEqual((await got(2, /làm gì tiếp theo/)).reply_markup.inline_keyboard[0].map(b => b.callback_data), ["p:" + pid, "ol"]);
+  tap(2, "ol"); await got(2, /15 đơn gần nhất/); tap(2, "p:" + pid); await got(2, /Chọn số lượng/);
+  assert.match((await got(1, /Đơn #1/)).text, /Ngày trả đơn: \d\d\/\d\d\/\d{4} \d\d:\d\d$/); await sleep(300);
   assert.equal((await user(2)).balance, 0); assert.equal((await api("orders")).d.length, 1);
   // tiền vào nhưng kho không đủ: tiền nằm trong ví
   tap(3, `b:${pid}:1`); code = (await got(3, /Nội dung/)).caption.match(/SB[A-Z2-9]{8}/)[0];
@@ -76,7 +79,7 @@ test("luồng bán hàng đầy đủ", async () => {
   // hàng giao tay
   tap(3, `w:${man}:1`); await got(3, /Gửi email/); say(3, "me@x.vn"); await got(1, /me@x\.vn/);
   const o = (await api("orders?status=processing")).d[0]; assert.equal(o.note, "me@x.vn");
-  assert.equal((await api("order/deliver", { id: o.id, content: "Xong nhé" })).d.sent, true); await got(3, /Xong nhé/);
+  assert.equal((await api("order/deliver", { id: o.id, content: "Xong nhé" })).d.sent, true); assert.match((await got(3, /Xong nhé/)).text, /Ngày trả đơn: \d\d\//); assert.ok(sent.some(x => x.chat_id == 1 && /CẦN GIAO TAY[\s\S]*Ngày trả đơn: chờ giao$/.test(x.text || "")));
   assert.equal((await api("order/refund", { id: o.id })).s, 200); assert.equal((await api("order/refund", { id: o.id })).s, 400);
   assert.equal((await user(3)).balance, 50000);
   // duyệt tay rồi SePay báo sau: không cộng hai lần

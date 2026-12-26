@@ -9,6 +9,9 @@ const SEPAY_MS = Number(process.env.SHOP_SEPAY_MS) || 10000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const vnd = n => Number(n).toLocaleString("vi-VN") + "đ";
+// Luôn theo giờ Việt Nam, dù máy chủ đặt múi giờ nào
+const when = iso => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`; };
+const delivered = o => o.delivered_at ? `\nNgày trả đơn: ${when(o.delivered_at)}` : o.status === "processing" ? "\nNgày trả đơn: chờ giao" : "";
 const short = n => n >= 1000 && n % 1000 === 0 ? (n / 1000).toLocaleString("vi-VN") + "k" : Number(n).toLocaleString("vi-VN");
 const btn = (text, callback_data, emoji) => ({ text, callback_data, ...(emoji ? { icon_custom_emoji_id: emoji } : {}) });
 const hasIcon = b => !!b?.reply_markup?.inline_keyboard?.some(r => r.some(x => x.icon_custom_emoji_id));
@@ -153,9 +156,10 @@ module.exports = function createBot(shop, imageDir) {
     await sendItems(chat, o);
     const guide = o.status === "done" && shop.get("SELECT guide FROM products WHERE id=?", o.product_id)?.guide;
     if (guide) await trySend(chat, `📖 <b>Hướng dẫn sử dụng ${esc(o.product_name)}</b>\n\n${esc(guide)}`);
+    if (o.status === "done") await trySend(chat, "Bạn muốn làm gì tiếp theo?", { inline_keyboard: [[btn("🛒 Mua lại", `p:${o.product_id}`), btn("📋 Đơn hàng", "ol")]] });
   }
   async function sendItems(chat, o) {
-    const head = `📦 <b>Đơn #${o.id}</b> · ${STATUS[o.status]}\n${esc(o.product_name)} × ${o.qty} · ${vnd(o.total)}`;
+    const head = `📦 <b>Đơn #${o.id}</b> · ${STATUS[o.status]}\n${esc(o.product_name)} × ${o.qty} · ${vnd(o.total)}${delivered(o)}`;
     if (!o.content || o.status === "refunded") return send(chat, head);
     if (o.content.length <= 3000) return send(chat, `${head}\n\n<pre>${esc(o.content)}</pre>`);
     const fd = new FormData(); fd.append("chat_id", String(chat)); fd.append("caption", head); fd.append("parse_mode", "HTML");
@@ -169,7 +173,7 @@ module.exports = function createBot(shop, imageDir) {
       shop.run("UPDATE users SET state=? WHERE id=?", `note:${order.id}`, u.id);
       await trySend(u.id, `✅ Đã nhận đơn <b>#${order.id}</b>: ${esc(order.product_name)} × ${order.qty}\n\n✍️ ${esc(ask)}`);
     } else await sendOrder(u.id, order).catch(e => console.error(`• Giao đơn #${order.id} lỗi:`, e.message));
-    await notify(`🛒 <b>Đơn #${order.id}</b>${order.status === "processing" ? " · CẦN GIAO TAY" : ""}\n${esc(order.product_name)} × ${order.qty} · ${vnd(order.total)}\n${who(u)}`);
+    await notify(`🛒 <b>Đơn #${order.id}</b>${order.status === "processing" ? " · CẦN GIAO TAY" : ""}\n${esc(order.product_name)} × ${order.qty} · ${vnd(order.total)}\n${who(u)}${delivered(order)}`);
     const low = Number(shop.setting("lowStock", "3"));
     if (product.delivery === "auto" && product.stock <= low) await notify(`⚠️ <b>${esc(product.name)}</b> chỉ còn ${product.stock} trong kho.`);
   }
@@ -238,6 +242,7 @@ module.exports = function createBot(shop, imageDir) {
       if (u.state && !u.state.startsWith("note:")) shop.run("UPDATE users SET state='' WHERE id=?", u.id);
       const [k, a, b] = String(c.data || "").split(":");
       if (k === "s") return await shopView(chat, id);
+      if (k === "ol") return await ordersView(chat, u);
       if (k === "nc") { shop.run("UPDATE users SET state='topup' WHERE id=?", u.id); return await send(chat, "✍️ Nhập số tiền muốn nạp (ví dụ 150000 hoặc 150k):"); }
       if (k === "n") { const n = Number(a); if (!bankReady()) return; return await payView(chat, shop.createPayment(u.id, { amount: n }), n, "Nạp tiền vào ví"); }
       if (k === "o") { const o = shop.get("SELECT * FROM orders WHERE id=? AND user_id=?", Number(a), u.id); return o && await sendOrder(chat, o); }
